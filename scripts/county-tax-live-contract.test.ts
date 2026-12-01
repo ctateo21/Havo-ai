@@ -44,6 +44,21 @@ function assertPositiveParcelId(value: string): void {
   assert.ok(BigInt(value) > 0n, "parcel ID must be positive");
 }
 
+/**
+ * Pinellas lookups return the dashed parcel ID as `account` (the value
+ * production passes to TaxSys) and the 18-digit STRAP separately. This shape
+ * comes from our adapter, not from the upstream provider.
+ */
+function assertPinellasParcelIds(parcel: { account: string; strap: string }): void {
+  assert.match(
+    parcel.account,
+    /^\d{2}-\d{2}-\d{2}-\d{5}-\d{3}-\d{4}$/,
+    "Pinellas account must be the dashed parcel ID",
+  );
+  assertPositiveParcelId(parcel.strap);
+  assert.match(parcel.strap, /^\d{18}$/, "Pinellas STRAP must contain 18 digits");
+}
+
 function hasCompleteAnnualBill(
   bill: TaxSysContractAnnualBill
 ): boolean {
@@ -70,10 +85,17 @@ test("Pinellas ArcGIS fixture preserves strict parcel identity and shape", async
     "justValue",
     "situsAddress",
     "situsCity",
+    "strap",
+    "taxDistrict",
   ]);
   assert.equal(parcel.situsAddress, PINELLAS_FIXTURE.situsAddress);
   assert.equal(parcel.situsCity, PINELLAS_FIXTURE.situsCity);
-  assertPositiveParcelId(parcel.account);
+  assertPinellasParcelIds(parcel);
+  assert.ok(
+    parcel.taxDistrict === null ||
+      (typeof parcel.taxDistrict === "string" && parcel.taxDistrict.length > 0),
+    "Pinellas tax district must be null or a non-empty string",
+  );
   assert.ok(
     parcel.justValue === null ||
       (Number.isFinite(parcel.justValue) && parcel.justValue > 0),
@@ -104,7 +126,7 @@ test(
     for (let attempt = 0; attempt < 4; attempt++) {
       const parcel = await lookupPinellasParcel(PINELLAS_FIXTURE.query);
       assert.ok(parcel, "Pinellas fixture did not resolve before TaxSys crawl");
-      assertPositiveParcelId(parcel.account);
+      assertPinellasParcelIds(parcel);
 
       const snapshot = await fetchTaxSysContractSnapshot(
         parcel.account,

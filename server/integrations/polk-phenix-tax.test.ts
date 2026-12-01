@@ -111,6 +111,145 @@ test("Phenix bill rejects a different parcel or situs", () => {
   );
 });
 
+// Phenix 2026 bill pages show only the city/ZIP line under PROPERTY ADDRESS;
+// the street remains on the search-result row that links to the bill.
+const cityOnlyBillFixture = billFixture
+  .replace("<b>Year:</b> 2025", "<b>Year:</b> 2026")
+  .replace(
+    "<b>PROPERTY ADDRESS:</b><br>45098 HWY 54<br>LAKELAND 33809",
+    "<b>PROPERTY ADDRESS:</b><br>LAKELAND 33809",
+  );
+
+function fixtureSearchResult() {
+  const [result] = parsePolkPhenixSearchResults(searchFixture);
+  assert.ok(result);
+  return result;
+}
+
+test("Phenix bill still accepts the two-line street and city format", () => {
+  const bill = parsePolkPhenixBill(
+    billFixture,
+    "222602000000011010",
+    expected,
+    fixtureSearchResult(),
+  );
+  assert.ok(bill);
+  assert.equal(bill.billYear, 2025);
+});
+
+test("Phenix city-only bill uses the matching search-result street", () => {
+  const bill = parsePolkPhenixBill(
+    cityOnlyBillFixture,
+    "222602000000011010",
+    expected,
+    fixtureSearchResult(),
+  );
+  assert.ok(bill);
+  assert.equal(bill.billYear, 2026);
+  assert.equal(bill.totalMillage, 12.9291);
+  assert.equal(bill.totalAdValorem, 2585.82);
+  assert.equal(bill.total, 350);
+});
+
+test("Phenix city-only bill is rejected without a verified search-result street", () => {
+  assert.equal(
+    parsePolkPhenixBill(cityOnlyBillFixture, "222602000000011010", expected),
+    null,
+  );
+
+  const otherStreet = parsePolkPhenixSearchResults(
+    searchFixture.replace("45098 HWY 54<br>", "100 EXAMPLE ST<br>"),
+  )[0];
+  assert.ok(otherStreet);
+  assert.equal(
+    parsePolkPhenixBill(
+      cityOnlyBillFixture,
+      "222602000000011010",
+      expected,
+      otherStreet,
+    ),
+    null,
+  );
+
+  const otherParcelRow = parsePolkPhenixSearchResults(
+    searchFixture.replace("222602-000000-011010", "999999-999999-999999"),
+  )[0];
+  assert.ok(otherParcelRow);
+  assert.equal(
+    parsePolkPhenixBill(
+      cityOnlyBillFixture,
+      "222602000000011010",
+      expected,
+      otherParcelRow,
+    ),
+    null,
+  );
+});
+
+test("Phenix city-only bill rejects a parcel, city, or ZIP mismatch", () => {
+  const searchResult = fixtureSearchResult();
+  assert.equal(
+    parsePolkPhenixBill(
+      cityOnlyBillFixture,
+      "999999999999999999",
+      expected,
+      searchResult,
+    ),
+    null,
+  );
+  assert.equal(
+    parsePolkPhenixBill(
+      cityOnlyBillFixture.replace(
+        "Property Tax Account: <font>222602-000000-011010</font>",
+        "Property Tax Account: <font>999999-999999-999999</font>",
+      ),
+      "222602000000011010",
+      expected,
+      searchResult,
+    ),
+    null,
+  );
+  assert.equal(
+    parsePolkPhenixBill(
+      cityOnlyBillFixture.replace("<br>LAKELAND 33809", "<br>WINTER HAVEN 33880"),
+      "222602000000011010",
+      expected,
+      searchResult,
+    ),
+    null,
+  );
+  assert.equal(
+    parsePolkPhenixBill(
+      cityOnlyBillFixture,
+      "222602000000011010",
+      { ...expected, situsCity: "WINTER HAVEN" },
+      searchResult,
+    ),
+    null,
+  );
+  assert.equal(
+    parsePolkPhenixBill(
+      cityOnlyBillFixture.replace("<br>LAKELAND 33809", "<br>LAKELAND 33810"),
+      "222602000000011010",
+      expected,
+      searchResult,
+    ),
+    null,
+  );
+  assert.equal(
+    parsePolkPhenixBill(
+      cityOnlyBillFixture.replace(
+        "<b>PROPERTY ADDRESS:</b><br>LAKELAND 33809",
+        "<b>PROPERTY ADDRESS:</b>",
+      ),
+      "222602000000011010",
+      expected,
+      searchResult,
+    ),
+    null,
+  );
+});
+
 test("Phenix bill accepts only an explicit non-ad-valorem total, including zero", () => {
   const missingGrid = billFixture.replace(
     /<table id="MainContent_PropertyContainer_tpTaxes_TaxesNonAdValoremGrid">[\s\S]*?<\/table>/,

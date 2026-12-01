@@ -109,10 +109,60 @@ export function polkPhenixSearchResultMatches(
   );
 }
 
+function zipCode(value: string): string | null {
+  return value.match(/\b(\d{5})(?:-\d{4})?\b/)?.[1] ?? null;
+}
+
+/**
+ * Prove the bill page belongs to the expected parcel and situs.
+ *
+ * Phenix shows the property address on the bill page in two formats:
+ * - Street line + city/ZIP line (2025 and earlier bills): both must match.
+ * - City/ZIP line only (2026 bills since late 2026): the street must come
+ *   from the Phenix search-result row that linked to this page. That row
+ *   must match the parcel, street and city, and the bill page must still
+ *   match the exact parcel number, the city and the search row's ZIP.
+ *
+ * A parcel or city mismatch is always rejected.
+ */
+function polkPhenixBillIdentityMatches(
+  actualParcel: string,
+  physical: string[],
+  parcelId: string,
+  expectedSitus: TaxSysSitusIdentity,
+  searchResult: PolkPhenixSearchResult | undefined,
+): boolean {
+  const expectedParcel = normalizeParcel(parcelId);
+  if (!expectedParcel || actualParcel !== expectedParcel) return false;
+
+  if (physical.length >= 2) {
+    return (
+      streetAddressMatches(expectedSitus.situsAddress, physical[0]) &&
+      normalizeCity(physical[1]) === normalizeCity(expectedSitus.situsCity)
+    );
+  }
+
+  if (physical.length !== 1 || !searchResult) return false;
+  const [cityLine] = physical;
+  if (
+    !polkPhenixSearchResultMatches(searchResult, parcelId, expectedSitus) ||
+    normalizeCity(cityLine) !== normalizeCity(expectedSitus.situsCity) ||
+    normalizeCity(cityLine) !== normalizeCity(searchResult.situsCity)
+  ) {
+    return false;
+  }
+  const billZip = zipCode(cityLine);
+  const searchZip = zipCode(searchResult.situsCity);
+  return billZip === null || searchZip === null || billZip === searchZip;
+}
+
 export function parsePolkPhenixBill(
   html: string,
   parcelId: string,
   expectedSitus: TaxSysSitusIdentity,
+  /** The search-result row whose link led to this bill page. Required to
+   *  accept bill pages that omit the street line. */
+  searchResult?: PolkPhenixSearchResult,
 ): NonAdValoremResult | null {
   const $ = cheerio.load(html);
   const accountText = $("#MainContent_lblAccountBanner").text();
@@ -123,10 +173,13 @@ export function parsePolkPhenixBill(
     .map((line) => line.replace(/PROPERTY ADDRESS:/i, "").trim())
     .filter(Boolean);
   if (
-    actualParcel !== normalizeParcel(parcelId) ||
-    physical.length < 2 ||
-    !streetAddressMatches(expectedSitus.situsAddress, physical[0]) ||
-    normalizeCity(physical[1]) !== normalizeCity(expectedSitus.situsCity)
+    !polkPhenixBillIdentityMatches(
+      actualParcel,
+      physical,
+      parcelId,
+      expectedSitus,
+      searchResult,
+    )
   ) {
     return null;
   }
@@ -248,6 +301,7 @@ export async function getPolkPhenixTaxBill(
       await detail.text(),
       parcelId,
       expectedSitus,
+      matches[0],
     );
     return parsed
       ? { state: "ready", data: parsed }
