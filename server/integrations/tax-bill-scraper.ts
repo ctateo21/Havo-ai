@@ -16,12 +16,10 @@
  * scraped once per cache window.
  */
 
-import { db } from "../db";
-import { nonAdValoremCache } from "@shared/schema";
-import { eq } from "drizzle-orm";
-import { supabaseAdmin } from "../supabase";
-import { routedRead, routedWrite } from "../managed-data-routing";
+import type { nonAdValoremCache } from "@shared/schema";
 import { streetAddressMatches } from "./hillsborough-tax";
+
+type NonAdValoremCacheInsert = typeof nonAdValoremCache.$inferInsert;
 
 const CACHE_DAYS = 180;
 const FAILURE_CACHE_MINUTES = 10;
@@ -224,54 +222,24 @@ interface ParsedBill {
   adValoremMills?: Array<{ authority: string; mills: number }> | null;
 }
 
-async function readNonAdValoremCache(folio: string) {
-  return routedRead(
-    () => db.select().from(nonAdValoremCache)
-      .where(eq(nonAdValoremCache.folio, folio)).limit(1),
-    async () => {
-      if (!supabaseAdmin) throw new Error("Supabase admin client is unavailable");
-      const { data, error } = await supabaseAdmin.from("non_ad_valorem_cache")
-        .select("*").eq("folio", folio).limit(1);
-      if (error) throw error;
-      return (data ?? []).map(row => ({
-        id: row.id, folio: row.folio, accountNumber: row.account_number,
-        billYear: row.bill_year, status: row.status, lines: row.lines,
-        totalNonAdValorem: row.total_non_ad_valorem,
-        totalAdValoremCents: row.total_ad_valorem_cents,
-        totalMillage: row.total_millage, adValoremMills: row.ad_valorem_mills,
-        fetchedAt: new Date(row.fetched_at), expiresAt: new Date(row.expires_at),
-      }));
-    },
-  );
+// The cache module imports ../db, which requires DATABASE_URL at import
+// time. Load it on first cache access so the pure TaxSys fetch/parse
+// exports stay importable without a database (live contract check in CI).
+let nonAdValoremCacheModule:
+  | Promise<typeof import("./non-ad-valorem-cache")>
+  | undefined;
+
+function loadNonAdValoremCache() {
+  nonAdValoremCacheModule ??= import("./non-ad-valorem-cache");
+  return nonAdValoremCacheModule;
 }
 
-async function writeNonAdValoremCache(value: typeof nonAdValoremCache.$inferInsert) {
-  return routedWrite(
-    async () => {
-      const [row] = await db.insert(nonAdValoremCache).values(value)
-        .onConflictDoUpdate({
-          target: nonAdValoremCache.folio,
-          set: { ...value, fetchedAt: new Date() },
-        }).returning();
-      return row;
-    },
-    async sourceRow => {
-      if (!supabaseAdmin) throw new Error("Supabase admin client is unavailable");
-      const row = sourceRow ?? value;
-      const { data, error } = await supabaseAdmin.from("non_ad_valorem_cache").upsert({
-        ...(sourceRow?.id != null ? { id: sourceRow.id } : {}),
-        folio: row.folio, account_number: row.accountNumber,
-        bill_year: row.billYear, status: row.status, lines: row.lines,
-        total_non_ad_valorem: row.totalNonAdValorem,
-        total_ad_valorem_cents: row.totalAdValoremCents,
-        total_millage: row.totalMillage, ad_valorem_mills: row.adValoremMills,
-        fetched_at: (row.fetchedAt ?? new Date()).toISOString(),
-        expires_at: row.expiresAt.toISOString(),
-      }, { onConflict: "folio" }).select().single();
-      if (error) throw error;
-      return data as any;
-    },
-  );
+async function readNonAdValoremCache(folio: string) {
+  return (await loadNonAdValoremCache()).readNonAdValoremCache(folio);
+}
+
+async function writeNonAdValoremCache(value: NonAdValoremCacheInsert) {
+  return (await loadNonAdValoremCache()).writeNonAdValoremCache(value);
 }
 
 export interface TaxSysSitusIdentity {
