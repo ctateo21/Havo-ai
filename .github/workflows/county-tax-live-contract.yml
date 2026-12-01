@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 # The workflow only needs to read the repository and create/update a failure
-# alert issue. APIFY_TOKEN is read from GitHub Actions secrets at run time.
+# alert issue. FIRECRAWL_API_KEY is read from GitHub Actions secrets at run time.
 permissions:
   contents: read
   issues: write
@@ -49,7 +49,8 @@ jobs:
       - name: Run live county tax contract check
         id: county_tax_contract
         env:
-          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
+          FIRECRAWL_MAX_CONCURRENCY: "2"
         run: |
           set -o pipefail
           npm run test:live:county-tax 2>&1 | tee county-tax-live-contract.log

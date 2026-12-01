@@ -126,8 +126,8 @@ test("Hillsborough does not turn a missing tax bill into zero CDD", async () => 
       state: "unavailable",
       manualEntryRequired: true,
       county: "hillsborough",
-      reason: "live-bill-service-not-configured",
-      operationalError: "Live property-tax bills require APIFY_TOKEN in this environment.",
+      reason: "bill-scrape-unavailable",
+      operationalError: "Hillsborough collector bill could not be retrieved.",
     }),
   });
   assert.equal(result.adValoremTax, 15946.59);
@@ -135,7 +135,7 @@ test("Hillsborough does not turn a missing tax bill into zero CDD", async () => 
   assert.equal(result.nonAdValoremPending, true);
   assert.match(result.source, /unavailable$/);
   assert.match(result.operationalError ?? "", /15946\.59/);
-  assert.match(result.operationalError ?? "", /APIFY_TOKEN/);
+  assert.match(result.operationalError ?? "", /collector bill could not be retrieved/);
 });
 
 test("a cached Hillsborough millage is recomputed and the CDD stays flat", async () => {

@@ -1,6 +1,16 @@
 /**
  * Opt-in live contract checks for county property-tax providers.
  *
+ * These call the same fetchers production uses for current owner bills:
+ * resolveParcel to identify the parcel, then fetchOfficialBill. Pinellas,
+ * Polk and Manatee bills come from their collector sites over direct HTTP.
+ * TaxSys counties (Hillsborough, Lee) come from county-taxes.net through
+ * Firecrawl and are skipped when FIRECRAWL_API_KEY is absent.
+ *
+ * Fixtures are public parcels only: the earlier contract fixtures plus
+ * government-owned buildings. Bill amounts change every year, so only the
+ * bill shape, identity and reconciliation are asserted.
+ *
  * Deliberately lives outside the normal unit-test globs. Run explicitly with:
  *   npm run test:live:county-tax
  */
@@ -12,14 +22,24 @@ import {
   lookupPinellasParcel,
 } from "../server/integrations/county-parcel-lookup";
 import {
-  filterTaxSysAnnualBillPagesForSitus,
-  fetchTaxSysContractSnapshot,
-  resolveWebsiteContentCrawlerBuild,
-  type TaxSysContractAnnualBill,
-  type TaxSysContractPage,
-} from "../server/integrations/tax-bill-scraper";
-import { resolveParcel } from "../server/integrations/parcel-resolver";
-import { getPolkPhenixTaxBill } from "../server/integrations/polk-phenix-tax";
+  assertRealEstateAccount,
+  fetchOfficialBill,
+  type OfficialBill,
+} from "../server/integrations/official-county-bills";
+import { currentBillYear } from "../server/integrations/official-tax-cache";
+import {
+  resolveParcel,
+  type CountySlug,
+} from "../server/integrations/parcel-resolver";
+
+interface BillFixture {
+  county: CountySlug;
+  query: string;
+  situsAddress: string;
+  situsCity: string;
+  collectorHost: string;
+  firecrawl: boolean;
+}
 
 const PINELLAS_FIXTURE = {
   query: "501 5th Ave NE, St Petersburg, FL 33701",
@@ -33,21 +53,85 @@ const MANATEE_FIXTURE = {
   situsCity: "PALMETTO",
 } as const;
 
-const POLK_FIXTURE = {
-  query: "45098 Hwy 54, Lakeland, FL 33809",
-  situsAddress: "45098 HWY 54",
-  situsCity: "LAKELAND",
-} as const;
+const BILL_FIXTURES: BillFixture[] = [
+  { county: "pinellas", ...PINELLAS_FIXTURE, collectorHost: "pinellas.floridatax.us", firecrawl: false },
+  {
+    county: "polk",
+    query: "45098 Hwy 54, Lakeland, FL 33809",
+    situsAddress: "45098 HWY 54",
+    situsCity: "LAKELAND",
+    collectorHost: "polk.floridatax.us",
+    firecrawl: false,
+  },
+  { county: "manatee", ...MANATEE_FIXTURE, collectorHost: "secure.taxcollector.com", firecrawl: false },
+  {
+    // Hillsborough County Center (county government building).
+    county: "hillsborough",
+    query: "601 E Kennedy Blvd, Tampa, FL 33602",
+    situsAddress: "601 E KENNEDY BLVD",
+    situsCity: "TAMPA",
+    collectorHost: "county-taxes.net",
+    firecrawl: true,
+  },
+  {
+    // Lee County administration building.
+    county: "lee",
+    query: "2115 Second St, Fort Myers, FL 33901",
+    situsAddress: "2115 SECOND ST",
+    situsCity: "FORT MYERS",
+    collectorHost: "county-taxes.net",
+    firecrawl: true,
+  },
+];
+
+const FIRECRAWL_SKIP = process.env.FIRECRAWL_API_KEY
+  ? false
+  : "FIRECRAWL_API_KEY is not set; TaxSys bills are read through Firecrawl";
 
 function assertPositiveParcelId(value: string): void {
   assert.match(value, /^\d+$/, "parcel ID must contain only digits");
   assert.ok(BigInt(value) > 0n, "parcel ID must be positive");
 }
 
+const normalized = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+function assertCents(value: number, label: string): void {
+  assert.ok(Number.isSafeInteger(value) && value >= 0, `${label} must be non-negative integer cents`);
+}
+
+/** The shape production stores and shows; amounts change every tax year. */
+function assertOfficialBillShape(bill: OfficialBill, fixture: BillFixture, year: number): void {
+  const keys = Object.keys(bill).filter(key => (bill as any)[key] !== undefined).sort();
+  const expected = ["adValoremCents", "combinedCents", "fetchedAt", "lines", "navCents", "snapshot", "taxYear", "url"];
+  if (fixture.county === "pinellas") expected.push("situsAddress");
+  assert.deepEqual(keys, expected.sort());
+  assert.equal(bill.taxYear, year, "bill must be the current annual bill year");
+  assertCents(bill.adValoremCents, "ad valorem");
+  assertCents(bill.navCents, "non-ad valorem");
+  assertCents(bill.combinedCents, "combined");
+  assert.equal(bill.adValoremCents + bill.navCents, bill.combinedCents, "ad valorem + non-ad valorem must equal the gross bill");
+  for (const line of bill.lines) {
+    assert.deepEqual(Object.keys(line).sort(), ["amount", "name"]);
+    assert.ok(line.name.trim().length > 0, "assessment line must be named");
+    assert.ok(Number.isFinite(line.amount) && line.amount >= 0, "assessment line must be a non-negative amount");
+  }
+  assert.equal(
+    Math.round(bill.lines.reduce((sum, line) => sum + line.amount, 0) * 100),
+    bill.navCents,
+    "assessment lines must reconcile to the non-ad valorem total",
+  );
+  assert.equal(new URL(bill.url).hostname, fixture.collectorHost);
+  assert.ok(Number.isFinite(Date.parse(bill.fetchedAt)));
+  assert.equal(typeof bill.snapshot, "string");
+  if (fixture.firecrawl) {
+    assert.match(bill.url, /\/bills\//, "TaxSys bill must come from an annual bill page");
+    assertRealEstateAccount(bill.url, fixture.county);
+  }
+}
+
 /**
  * Pinellas lookups return the dashed parcel ID as `account` (the value
- * production passes to TaxSys) and the 18-digit STRAP separately. This shape
- * comes from our adapter, not from the upstream provider.
+ * production passes to the collector) and the 18-digit STRAP separately.
  */
 function assertPinellasParcelIds(parcel: { account: string; strap: string }): void {
   assert.match(
@@ -57,24 +141,6 @@ function assertPinellasParcelIds(parcel: { account: string; strap: string }): vo
   );
   assertPositiveParcelId(parcel.strap);
   assert.match(parcel.strap, /^\d{18}$/, "Pinellas STRAP must contain 18 digits");
-}
-
-function hasCompleteAnnualBill(
-  bill: TaxSysContractAnnualBill
-): boolean {
-  return (
-    Number.isInteger(bill.year) &&
-    (bill.year ?? 0) > 2000 &&
-    bill.isAnnual &&
-    Number.isFinite(bill.total) &&
-    bill.total >= 0 &&
-    Number.isFinite(bill.totalMillage) &&
-    (bill.totalMillage ?? 0) > 0 &&
-    Number.isFinite(bill.totalAdValorem) &&
-    (bill.totalAdValorem ?? 0) > 0 &&
-    Array.isArray(bill.adValoremMills) &&
-    bill.adValoremMills.length > 0
-  );
 }
 
 test("Pinellas ArcGIS fixture preserves strict parcel identity and shape", async () => {
@@ -89,7 +155,11 @@ test("Pinellas ArcGIS fixture preserves strict parcel identity and shape", async
     "taxDistrict",
   ]);
   assert.equal(parcel.situsAddress, PINELLAS_FIXTURE.situsAddress);
-  assert.equal(parcel.situsCity, PINELLAS_FIXTURE.situsCity);
+  // The lookup races several Pinellas sources and one returns no city.
+  assert.ok(
+    parcel.situsCity === "" || parcel.situsCity === PINELLAS_FIXTURE.situsCity,
+    `Pinellas city must be empty or ${PINELLAS_FIXTURE.situsCity}`,
+  );
   assertPinellasParcelIds(parcel);
   assert.ok(
     parcel.taxDistrict === null ||
@@ -102,105 +172,6 @@ test("Pinellas ArcGIS fixture preserves strict parcel identity and shape", async
     "Pinellas just value must be null or a positive number",
   );
 });
-
-test(
-  "Pinellas TaxSys fixture preserves situs identity and annual bill shape",
-  { timeout: 28 * 60_000 },
-  async () => {
-    assert.ok(
-      process.env.APIFY_TOKEN,
-      "APIFY_TOKEN is required for the browser-backed TaxSys contract check",
-    );
-
-    const expectedIdentity = {
-      county: "Pinellas",
-      situsAddress: PINELLAS_FIXTURE.situsAddress,
-      situsCity: PINELLAS_FIXTURE.situsCity,
-    };
-    const pages: TaxSysContractPage[] = [];
-    const requestedCrawlerBuild = resolveWebsiteContentCrawlerBuild();
-
-    // TaxSys renders bill content in an iframe and occasionally captures a
-    // transient Loading shell. Match the production scraper's retry budget
-    // before treating that as contract drift.
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const parcel = await lookupPinellasParcel(PINELLAS_FIXTURE.query);
-      assert.ok(parcel, "Pinellas fixture did not resolve before TaxSys crawl");
-      assertPinellasParcelIds(parcel);
-
-      const snapshot = await fetchTaxSysContractSnapshot(
-        parcel.account,
-        "pinellas",
-      );
-      assert.equal(
-        snapshot.requestedCrawlerBuild,
-        requestedCrawlerBuild,
-        "TaxSys contract crawl requested a different crawler build",
-      );
-      assert.equal(
-        snapshot.crawlerBuild,
-        requestedCrawlerBuild,
-        "Apify did not start the exact requested crawler build",
-      );
-      pages.push(...snapshot.pages);
-
-      const matchingBillPages = filterTaxSysAnnualBillPagesForSitus(
-        pages,
-        expectedIdentity,
-      );
-      if (matchingBillPages.some(page =>
-        page.annualBill !== null &&
-        hasCompleteAnnualBill(page.annualBill)
-      )) {
-        break;
-      }
-    }
-
-    assert.ok(
-      pages.some(page => page.isBillPage),
-      "TaxSys crawl did not reach a bill page",
-    );
-
-    const completeMatchingPage =
-      filterTaxSysAnnualBillPagesForSitus(
-        pages,
-        expectedIdentity,
-      ).find(page =>
-        page.annualBill !== null &&
-        hasCompleteAnnualBill(page.annualBill)
-      );
-    assert.ok(
-      completeMatchingPage,
-      "TaxSys did not return a complete annual bill with the fixture's own situs after four attempts",
-    );
-    assert.match(completeMatchingPage.url, /\/bills\//i);
-    assert.equal(completeMatchingPage.isBillPage, true);
-    assert.deepEqual(
-      completeMatchingPage.situsIdentity,
-      expectedIdentity,
-    );
-    assert.deepEqual(Object.keys(completeMatchingPage).sort(), [
-      "annualBill",
-      "isBillPage",
-      "situsIdentity",
-      "url",
-    ]);
-    assert.ok(completeMatchingPage.annualBill);
-    assert.deepEqual(
-      Object.keys(completeMatchingPage.annualBill).sort(),
-      [
-        "adValoremMills",
-        "isAnnual",
-        "lineCount",
-        "noAssessments",
-        "total",
-        "totalAdValorem",
-        "totalMillage",
-        "year",
-      ],
-    );
-  },
-);
 
 test("Manatee ArcGIS fixture preserves strict parcel identity and shape", async () => {
   const parcel = await lookupManateeParcel(MANATEE_FIXTURE.query);
@@ -245,28 +216,39 @@ test("Manatee ArcGIS fixture preserves strict parcel identity and shape", async 
   );
 });
 
-test("Polk Phenix fixture preserves SWFWMD parcel and annual bill association", async () => {
-  const parcel = await resolveParcel("polk", POLK_FIXTURE.query, {
-    skipCache: true,
-  });
-  assert.equal(parcel.status, "found");
-  assert.ok(parcel.parcelId);
-  assertPositiveParcelId(parcel.parcelId!);
-  assert.equal(parcel.situsAddress, POLK_FIXTURE.situsAddress);
-  assert.equal(parcel.situsCity, POLK_FIXTURE.situsCity);
+for (const fixture of BILL_FIXTURES) {
+  const fetcher = fixture.firecrawl ? "Firecrawl TaxSys" : "direct collector";
+  test(
+    `${fixture.county}: production ${fetcher} bill matches the parcel and reconciles`,
+    { timeout: 6 * 60_000, skip: fixture.firecrawl ? FIRECRAWL_SKIP : false },
+    async () => {
+      const identity = await resolveParcel(fixture.county, fixture.query, { skipCache: true });
+      assert.equal(identity.status, "found", `${fixture.county} fixture parcel did not resolve`);
+      assert.ok(identity.parcelId);
+      assert.equal(normalized(identity.situsAddress ?? ""), normalized(fixture.situsAddress));
+      // Pinellas races several parcel sources; the fastest may omit the city.
+      // The street is still exact, and the Pinellas bill's own situs is checked below.
+      if (fixture.county !== "pinellas" || identity.situsCity) {
+        assert.equal(normalized(identity.situsCity ?? ""), normalized(fixture.situsCity));
+      }
 
-  const bill = await getPolkPhenixTaxBill(parcel.parcelId!, {
-    county: "Polk",
-    situsAddress: parcel.situsAddress!,
-    situsCity: parcel.situsCity!,
-  });
-  assert.equal(bill.state, "ready");
-  if (bill.state !== "ready") return;
-  assert.ok(Number.isInteger(bill.data.billYear));
-  assert.ok((bill.data.billYear ?? 0) > 2000);
-  assert.ok((bill.data.totalMillage ?? 0) > 0);
-  assert.ok((bill.data.totalAdValorem ?? 0) > 0);
-  assert.ok(Array.isArray(bill.data.adValoremMills));
-  assert.ok((bill.data.adValoremMills?.length ?? 0) > 0);
-  assert.ok(bill.data.total >= 0);
-});
+      // Same collector identifier selection as resolveCurrentTaxBill.
+      const collectorParcel = ["hillsborough", "hernando"].includes(fixture.county)
+        ? identity.folio
+        : identity.parcelId;
+      assert.ok(collectorParcel, "collector parcel identifier missing");
+      if (fixture.county === "polk") assertPositiveParcelId(collectorParcel);
+
+      const year = currentBillYear();
+      const bill = await fetchOfficialBill(fixture.county, collectorParcel, year, undefined, fixture.query);
+      assertOfficialBillShape(bill, fixture, year);
+      if (fixture.county === "pinellas") {
+        assert.equal(bill.situsAddress, fixture.situsAddress, "Pinellas bill situs must match the fixture");
+        assert.ok(new URL(bill.url).searchParams.get("p"), "Pinellas bill URL must name the collector account");
+      }
+      console.log(
+        `${fixture.county} ${year}: ad valorem ${bill.adValoremCents}c + non-ad valorem ${bill.navCents}c = ${bill.combinedCents}c (${bill.lines.length} lines)`,
+      );
+    },
+  );
+}

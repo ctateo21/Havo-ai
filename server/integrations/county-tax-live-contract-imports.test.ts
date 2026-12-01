@@ -2,7 +2,7 @@
  * Guard for the weekly "County tax live contract check" GitHub workflow.
  *
  * That workflow runs scripts/county-tax-live-contract.test.ts with only
- * APIFY_TOKEN set: no DATABASE_URL and no Supabase secrets. If any module
+ * FIRECRAWL_API_KEY set: no DATABASE_URL and no Supabase secrets. If any module
  * it imports opens a database connection at import time, every scheduled run
  * dies before contacting a county provider. This test imports the same
  * modules in a child process with those variables removed.
