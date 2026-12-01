@@ -1,10 +1,36 @@
+/**
+ * Legacy Polk Phenix bill reader with strict parcel/city/search-row matching.
+ *
+ * No production or live-contract code calls this module. Production Polk
+ * bills come from fetchOfficialBill (official-county-bills.ts). It is kept,
+ * with its unit tests, until a decision is made to delete it.
+ */
 import * as cheerio from "cheerio";
 import { streetAddressMatches } from "./hillsborough-tax";
-import type {
-  NonAdValoremLookup,
-  NonAdValoremResult,
-  TaxSysSitusIdentity,
-} from "./tax-bill-scraper";
+
+export interface TaxSysSitusIdentity {
+  county: string;
+  situsAddress: string;
+  situsCity: string;
+}
+
+export interface NonAdValoremResult {
+  folio: string;
+  billYear: number | null;
+  lines: Array<{ authority: string; amount: number }>;
+  total: number;
+  fromCache: boolean;
+  /** Total ad valorem millage from the bill. */
+  totalMillage: number | null;
+  /** Per-authority millage rates from the bill's Ad Valorem table. */
+  adValoremMills: Array<{ authority: string; mills: number }> | null;
+  /** Actual ad-valorem dollar total from the bill. */
+  totalAdValorem: number | null;
+}
+
+export type NonAdValoremLookup =
+  | { state: "ready"; data: NonAdValoremResult }
+  | { state: "unavailable"; reason: "scrape_failed" };
 
 const POLK_PHENIX_ORIGIN = "https://polk.floridatax.us";
 const SEARCH_PATH = "/AccountSearch?s=pt";

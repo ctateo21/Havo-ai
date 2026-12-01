@@ -8,153 +8,148 @@ import type {
   CountySlug,
   ParcelIdentity,
 } from "./parcel-resolver";
+import { composeOfficialTax } from "../../shared/official-tax";
 
-const NOW = new Date("2026-08-24T12:00:00.000Z");
+const NOW = new Date("2026-11-24T12:00:00.000Z");
 
 function found(
   county: CountySlug,
   parcelId = "123456789",
+  folio: string | null = null,
 ): ParcelIdentity {
   return {
     status: "found",
     county,
     parcelId,
+    folio,
     situsAddress: "100 MAIN ST",
     situsCity: county === "pasco" ? "WESLEY CHAPEL" : county.toUpperCase(),
     source: "test-fixture",
-  };
+  } as ParcelIdentity;
 }
 
-test("current bill uses actual ad-valorem plus NAV dollars only", async () => {
-  let billCalls = 0;
+type OfficialFn = NonNullable<CurrentTaxBillOptions["officialParcelTaxFn"]>;
+
+function officialBill(adValorem: number, nonAdValorem: number) {
+  const source = {
+    name: "County Tax Collector official 2026 bill",
+    url: "https://county.example/bill",
+    fetchedAt: NOW.toISOString(),
+    taxYear: 2026,
+    parcelId: "123456789",
+  };
+  const breakdown = composeOfficialTax(
+    { cents: adValorem, source },
+    { cents: nonAdValorem, source, lines: [] },
+  );
+  breakdown.total.source = source;
+  return breakdown;
+}
+
+test("current bill returns the official gross bill for the verified parcel", async () => {
+  const calls: Parameters<OfficialFn>[] = [];
   const result = await resolveCurrentTaxBill(
     "100 Main St, Sarasota, FL 34236",
     NOW,
     {
-      skipCache: true,
       resolveParcelFn: async (county) => found(county),
-      getBillFn: async () => {
-        billCalls += 1;
-        return {
-          state: "ready",
-          data: {
-            total: 725.5,
-            lines: [{ authority: "CDD", amount: 725.5 }],
-            noAssessments: false,
-            billYear: 2025,
-            totalAdValorem: 4_100.25,
-            totalMillage: 17.5,
-            adValoremMills: [],
-          },
-        };
-      },
+      officialParcelTaxFn: (async (...args: Parameters<OfficialFn>) => {
+        calls.push(args);
+        return officialBill(410_025, 72_550);
+      }) as OfficialFn,
     },
   );
-  assert.equal(billCalls, 1);
-  assert.deepEqual(result, {
-    state: "ready",
-    annualTax: 4_825.75,
-    monthlyTax: 402.15,
-    taxYear: 2025,
-    adValoremTax: 4_100.25,
-    nonAdValoremTax: 725.5,
-    source: "tax-collector-bill-scrape",
-    sourceLabel: "sarasota Tax Collector annual bill, tax year 2025 (ad valorem $4100.25 + non-ad valorem $725.50, including CDD). Tyler counties require APIFY_TOKEN in production.",
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], [{
     county: "sarasota",
     parcelId: "123456789",
-  });
+    address: "100 Main St, Sarasota, FL 34236",
+    purchasePrice: 0,
+    homestead: false,
+    taxYear: 2026,
+  }, true]);
+  assert.equal(result.state, "ready");
+  if (result.state !== "ready") return;
+  assert.equal(result.annualTax, 4_825.75);
+  assert.equal(result.monthlyTax, 402.15);
+  assert.equal(result.adValoremTax, 4_100.25);
+  assert.equal(result.nonAdValoremTax, 725.5);
+  assert.equal(result.taxYear, 2026);
+  assert.equal(result.source, "tax-collector-bill-scrape");
+  assert.equal(result.sourceLabel, "County Tax Collector official 2026 bill");
+  assert.equal(result.parcelId, "123456789");
+  assert.doesNotMatch(JSON.stringify(result), /APIFY/i);
 });
 
-test("Polk uses the verified Phenix bill result", async () => {
-  let billCalled = false;
+test("Hillsborough sends the collector folio, not the appraiser PIN", async () => {
+  let parcelSent = "";
   const result = await resolveCurrentTaxBill(
-    "100 Main St, Lakeland, FL 33801",
+    "100 Main St, Tampa, FL 33602",
     NOW,
     {
-      skipCache: true,
-      resolveParcelFn: async () => found("polk"),
-      getBillFn: async () => {
-        billCalled = true;
-        return {
-          state: "ready",
-          data: {
-            folio: "v2:polk:123456789",
-            billYear: 2025,
-            lines: [{ authority: "FIRE", amount: 100 }],
-            total: 100,
-            fromCache: false,
-            totalMillage: 15,
-            adValoremMills: [{ authority: "SCHOOL", mills: 6 }],
-            totalAdValorem: 2900,
-          },
-        };
-      },
+      resolveParcelFn: async () => found("hillsborough", "1829244ZI000073000000A", "1935570000"),
+      officialParcelTaxFn: (async (input: Parameters<OfficialFn>[0]) => {
+        parcelSent = input.parcelId;
+        return officialBill(100_000, 0);
+      }) as OfficialFn,
     },
   );
-  assert.equal(billCalled, true);
-  assert.deepEqual(result, {
-    state: "ready",
-    annualTax: 3000,
-    monthlyTax: 250,
-    taxYear: 2025,
-    adValoremTax: 2900,
-    nonAdValoremTax: 100,
-    source: "tax-collector-bill-scrape",
-    sourceLabel: "polk Tax Collector annual bill, tax year 2025 (ad valorem $2900.00 + non-ad valorem $100.00, including CDD).",
-    county: "polk",
-    parcelId: "123456789",
-  });
+  assert.equal(parcelSent, "1935570000");
+  assert.equal(result.state, "ready");
+  if (result.state === "ready") assert.equal(result.parcelId, "1935570000");
 });
 
-test("missing APIFY token is an explicit operational error", async () => {
+test("an unavailable official bill is returned for manual entry with its reason", async () => {
   const result = await resolveCurrentTaxBill(
     "100 Main St, Naples, FL 34102",
     NOW,
     {
-      skipCache: true,
       resolveParcelFn: async (county) => found(county),
-      getBillFn: async () => ({
-        state: "unavailable",
-        reason: "apify_token_missing",
-      }),
+      officialParcelTaxFn: (async () => composeOfficialTax(
+        { cents: null, reason: "Firecrawl busy" },
+        { cents: null, reason: "Firecrawl busy" },
+      )) as OfficialFn,
     },
   );
   assert.equal(result.state, "unavailable");
   if (result.state !== "unavailable") return;
-  assert.equal(result.reason, "live-bill-service-not-configured");
-  assert.match(result.operationalError ?? "", /APIFY_TOKEN/);
+  assert.equal(result.manualEntryRequired, true);
+  assert.equal(result.reason, "Firecrawl busy; Firecrawl busy");
+  assert.equal(result.operationalError, undefined);
 });
 
 test("ambiguous ZIP tries strict county candidates until one resolves", async () => {
   const calls: CountySlug[] = [];
-  const options: CurrentTaxBillOptions = {
-    skipCache: true,
-    resolveParcelFn: async (county) => {
-      calls.push(county);
-      return county === "pasco"
-        ? found("pasco")
-        : { status: "not_found", county };
-    },
-    getBillFn: async () => ({
-      state: "ready",
-      data: {
-        total: 0,
-        lines: [],
-        noAssessments: true,
-        billYear: 2025,
-        totalAdValorem: 3_000,
-        totalMillage: 15,
-        adValoremMills: [],
-      },
-    }),
-  };
   const result = await resolveCurrentTaxBill(
     "100 Main St, Wesley Chapel, FL 33544",
     NOW,
-    options,
+    {
+      resolveParcelFn: async (county) => {
+        calls.push(county);
+        return county === "pasco"
+          ? found("pasco")
+          : { status: "not_found", county } as ParcelIdentity;
+      },
+      officialParcelTaxFn: (async () => officialBill(300_000, 0)) as OfficialFn,
+    },
   );
   assert.ok(calls.length >= 2);
   assert.equal(calls.at(-1), "pasco");
   assert.equal(result.state, "ready");
   if (result.state === "ready") assert.equal(result.county, "pasco");
+});
+
+test("no verified parcel never reaches the official bill fetcher", async () => {
+  let billCalls = 0;
+  const result = await resolveCurrentTaxBill(
+    "100 Main St, Sarasota, FL 34236",
+    NOW,
+    {
+      resolveParcelFn: async (county) => ({ status: "not_found", county }) as ParcelIdentity,
+      officialParcelTaxFn: (async () => { billCalls++; return officialBill(1, 1); }) as OfficialFn,
+    },
+  );
+  assert.equal(billCalls, 0);
+  assert.equal(result.state, "unavailable");
+  if (result.state === "unavailable") assert.equal(result.reason, "parcel-not-found");
 });
