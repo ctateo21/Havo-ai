@@ -1,8 +1,11 @@
-import { pgTable, text, serial, integer, boolean, json, jsonb, date, timestamp, varchar, unique, index, primaryKey, bigint, numeric, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { pgTable, text, serial, integer, boolean, json, jsonb, date, timestamp, varchar, unique, index, primaryKey, bigint, numeric, uuid, check } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-// Server-only aggregate accounting; migration also revokes PUBLIC access.
+// Server-only aggregate accounting. Created by
+// migrations/20261013_ai_usage_controls.sql (which also revokes PUBLIC
+// access); names below match the objects that migration creates.
 export const aiUsageDaily = pgTable("ai_usage_daily", {
   userId: text("user_id").notNull(),
   day: date("day").notNull(),
@@ -14,8 +17,9 @@ export const aiUsageDaily = pgTable("ai_usage_daily", {
   reportedCostUsd: numeric("reported_cost_usd").notNull().default("0"),
   unknownCostAttempts: integer("unknown_cost_attempts").notNull().default(0),
 }, table => [
-  primaryKey({ columns: [table.userId, table.day, table.purpose] }),
+  primaryKey({ name: "ai_usage_daily_pkey", columns: [table.userId, table.day, table.purpose] }),
   index("ai_usage_daily_day_idx").on(table.day),
+  check("ai_usage_daily_purpose_check", sql`${table.purpose} IN ('document', 'market')`),
 ]);
 
 export const aiUsageLeases = pgTable("ai_usage_leases", {
@@ -110,12 +114,16 @@ export const privateInsuranceProperties = pgTable(
     currentPolicyExpirationDate: date("current_policy_expiration_date"),
     // Legacy physical column retained to avoid destructive migration risk.
     // Paid quote identity no longer reads or rotates this value.
-    quoteCacheScope: text("quote_cache_scope").notNull().default("unused"),
+    // No database default: every writer sets "unused" explicitly.
+    quoteCacheScope: text("quote_cache_scope").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   table => ({
-    pk: primaryKey({ columns: [table.userId, table.addressNormalized] }),
+    pk: primaryKey({
+      name: "private_insurance_properties_pkey",
+      columns: [table.userId, table.addressNormalized],
+    }),
   }),
 );
 
@@ -572,16 +580,20 @@ export const insuranceQuoteCache = pgTable(
     // contain applicant identity/contact data or DOB.
     propertyDataSnapshot: jsonb("property_data_snapshot")
       .$type<Record<string, unknown>>()
-      .default({}),
+      .default({})
+      .notNull(),
     propertyDataProvenance: jsonb("property_data_provenance")
       .$type<Record<string, unknown>>()
-      .default({}),
+      .default({})
+      .notNull(),
     agencyDefaultSnapshot: jsonb("agency_default_snapshot")
       .$type<Record<string, unknown>>()
-      .default({}),
+      .default({})
+      .notNull(),
     consumerPropertyAnswers: jsonb("consumer_property_answers")
       .$type<Record<string, unknown>>()
-      .default({}),
+      .default({})
+      .notNull(),
     quoteProfileVersion: text("quote_profile_version")
       .notNull()
       .default("legacy-v1"),
@@ -600,7 +612,8 @@ export const insuranceQuoteCache = pgTable(
     ),
     assumptions: jsonb("assumptions")
       .$type<string[]>()
-      .default([]),
+      .default([])
+      .notNull(),
     triggeredAt: timestamp("triggered_at")
       .defaultNow()
       .notNull(),
@@ -631,6 +644,17 @@ export const insuranceQuoteCache = pgTable(
     expiresAtIdx: index("insurance_quote_cache_expires_at_idx").on(
       table.expiresAt,
     ),
+    // Partial indexes from migrations/20260911_quoterush_server_polling.sql
+    // and migrations/20260906_quoterush_raw_property_data.sql. The second
+    // name is the 63-byte identifier Postgres actually stored.
+    pendingPollIdx: index("insurance_quote_cache_pending_poll_idx")
+      .on(table.status, table.triggeredAt)
+      .where(sql`${table.status} = 'pending'`),
+    rawPropertyDataExpiresAtIdx: index(
+      "insurance_quote_cache_raw_quoterush_property_data_expires_at_id",
+    )
+      .on(table.rawQuoterushPropertyDataExpiresAt)
+      .where(sql`${table.rawQuoterushPropertyData} IS NOT NULL`),
   }),
 );
 
@@ -680,6 +704,7 @@ export const userInsuranceQuoteResults = pgTable(
   },
   table => ({
     pk: primaryKey({
+      name: "user_insurance_quote_results_pkey",
       columns: [table.userId, table.addressNormalized, table.policyType],
     }),
   }),
@@ -722,26 +747,21 @@ export const nonAdValoremCache = pgTable(
 export type NonAdValoremCache =
   typeof nonAdValoremCache.$inferSelect;
 
-// Onboarding drip-campaign send log. Lives in the user's Supabase (see
-// supabase/migrations/2026_08_06_email_campaign_log.sql); one row per
-// user × campaign × step actually sent. Its presence is what prevents
+// Onboarding drip-campaign send log. Lives only in the user's Supabase (see
+// supabase/migrations/2026_08_06_email_campaign_log.sql) and is accessed via
+// supabaseAdmin REST, never Drizzle, so it is deliberately not a pgTable here
+// (a pgTable would make drizzle-kit create an unused copy in the app DB).
+// One row per user x campaign x step actually sent; its presence prevents
 // double-sends across server restarts.
-export const emailCampaignLog = pgTable(
-  "email_campaign_log",
-  {
-    id: serial("id").primaryKey(),
-    userId: text("user_id").notNull(),
-    email: text("email").notNull(),
-    campaignId: text("campaign_id")
-      .notNull()
-      .default("onboarding_v1"),
-    stepNumber: integer("step_number").notNull(),
-    sentAt: timestamp("sent_at").defaultNow().notNull(),
-    status: text("status").notNull().default("sent"),
-  }
-);
-
-export type EmailCampaignLog = typeof emailCampaignLog.$inferSelect;
+export type EmailCampaignLog = {
+  id: number;
+  userId: string;
+  email: string;
+  campaignId: string;
+  stepNumber: number;
+  sentAt: Date;
+  status: string;
+};
 
 // NOTE: property_tax_cache and current_tax_bills are Supabase-only tables
 // (accessed via supabaseAdmin REST, not Drizzle/Neon). They are defined in
