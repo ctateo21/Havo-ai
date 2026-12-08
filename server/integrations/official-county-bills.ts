@@ -52,6 +52,30 @@ export function browserOutput(response: any): any {
   try { return JSON.parse(output.trim().split("\n").at(-1)!); }
   catch { throw new Error("Browser output could not be parsed"); }
 }
+/**
+ * Browser-side picker for county-taxes.net search results, kept as source so
+ * the same code runs in the Firecrawl session and in unit tests. A search can
+ * list the parcel's real-estate account plus tangible or business-tax
+ * accounts that mention the same parcel number. Prefer the result whose own
+ * "Account" value is the requested parcel. Returns the result index, -1 when
+ * nothing mentions the parcel, or -2 when the choice is ambiguous. The opened
+ * account URL is still checked with assertRealEstateAccount.
+ */
+export const PICK_REAL_ESTATE_RESULT_SOURCE = `function pickRealEstateResult(texts, account) {
+  const n = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const want = n(account);
+  const candidates = [];
+  texts.forEach((text, index) => {
+    if (n(text).includes(want) && !/tangible|business tax/i.test(text)) candidates.push(index);
+  });
+  const own = candidates.filter(index => {
+    const label = /\\bAccount\\b[\\s:#]*([^\\n]+)/i.exec(texts[index]);
+    return !!label && n(label[1]) === want;
+  });
+  const chosen = own.length ? own : candidates;
+  if (chosen.length === 1) return chosen[0];
+  return chosen.length ? -2 : -1;
+}`;
 async function taxSysBill(county: CountySlug, parcel: string, year: number, cachedUrl?: string): Promise<OfficialBill> {
   const slug = county === "hillsborough" ? county : `fl-${county}`;
   const query = county === "hillsborough" ? `A${parcel.replace(/^A/i, "").replace(/\D/g, "")}` : parcel;
@@ -59,30 +83,32 @@ async function taxSysBill(county: CountySlug, parcel: string, year: number, cach
   let url = account.metadata.url;
   if (!url?.includes("/property-tax/")) {
     const result = await interactTaxPage(`https://county-taxes.net/${slug}/property-tax?search_query=${encodeURIComponent(query)}`, `
+      ${PICK_REAL_ESTATE_RESULT_SOURCE}
       const account = ${JSON.stringify(query)};
-      const normalize = s => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
       const buttons = page.getByRole('button', {name:'View',exact:true});
       await buttons.first().waitFor({state:'visible',timeout:30000});
-      const matches = [];
-      for (const button of await buttons.all()) {
-        let card = button;
+      const all = await buttons.all();
+      // Each result's text: its largest ancestor that holds only this View button.
+      const texts = [];
+      for (const button of all) {
+        let card = button, text = '';
         for(let depth=0;depth<8;depth++){
           card = card.locator('xpath=..');
-          const count=await card.getByRole('button',{name:'View',exact:true}).count();
-          if(count>1) break;
-          const text = await card.innerText();
-          if (normalize(text).includes(normalize(account)) && !/tangible/i.test(text)) { matches.push(button); break; }
+          if(await card.getByRole('button',{name:'View',exact:true}).count()>1) break;
+          text = await card.innerText();
         }
+        texts.push(text);
       }
-      if(matches.length===0) {
+      const picked = pickRealEstateResult(texts, account);
+      let selected = picked >= 0 ? all[picked] : null;
+      if(picked === -1) {
         const exact=page.getByText(account,{exact:true});
         if(await exact.count()===1) {
           const following=exact.locator('xpath=following::button[normalize-space(.)="View"][1]');
-          if(await following.count()===1) matches.push(following);
+          if(await following.count()===1) selected=following;
         }
       }
-      if (matches.length!==1) throw new Error('Exactly one matching real-estate account is required');
-      const selected=matches[0];
+      if (!selected) throw new Error('Exactly one matching real-estate account is required');
       // County notification overlays can cover a correctly matched result.
       // Activate that exact button, then independently validate its account URL.
       const popup=page.waitForEvent('popup',{timeout:30000}).then(async p=>{await p.waitForLoadState('domcontentloaded');return p.url();}).catch(()=>null);
@@ -133,12 +159,19 @@ export function parseCollectorHtml(html: string, year: number): Omit<OfficialBil
     if(!$('[id$="lblGITaxYearBanner"]').text().includes(String(year))) throw new Error("Collector bill year mismatch");
     return {adValoremCents:av.cents,navCents:nav.cents,combinedCents:av.cents+nav.cents,lines:nav.lines,taxYear:year,snapshot:JSON.stringify({av:av.cents,nav:nav.cents,lines:nav.lines})};
   }
-  if($("#currentTableObject1").length && $("#currentTableObject3").length) {
+  // Manatee: the assessments table (#currentTableObject3) is omitted when a
+  // parcel has no non-ad valorem assessments, so it cannot identify the layout.
+  if($("#currentTableObject1").length && /TOTAL AD VALOREM TAXES:/i.test(text)) {
+    const hasNavTable=$("#currentTableObject3").length>0;
     const avMatch=/TOTAL AD VALOREM TAXES:\s*[\d.]+\s*(\$[\d,]+\.\d{2})/i.exec(text);
     const navMatch=/TOTAL NON-AD VALOREM ASSESSMENTS:\s*(\$[\d,]+\.\d{2})/i.exec(text);
     const combinedMatch=/COMBINED TAXES AND ASSESSMENTS:\s*(\$[\d,]+\.\d{2})/i.exec(text);
-    if(!avMatch || !navMatch || !combinedMatch) throw new Error("Manatee gross totals missing");
-    const av=moneyCents(avMatch[1]),nav=moneyCents(navMatch[1]),combined=moneyCents(combinedMatch[1]);
+    // An assessments table always needs its printed total; without the table
+    // and without a total, the bill has no assessments.
+    if(!avMatch || (hasNavTable && (!navMatch || !combinedMatch))) throw new Error("Manatee gross totals missing");
+    const av=moneyCents(avMatch[1]),nav=navMatch?moneyCents(navMatch[1]):0;
+    const combined=combinedMatch?moneyCents(combinedMatch[1]):av+nav;
+    if(!hasNavTable && nav!==0) throw new Error("Manatee assessment lines missing");
     const lines:{name:string;amount:number}[]=[];
     $("#currentTableObject3 tr").each((_,el)=>{
       const cells=$(el).find("td").map((_,td)=>$(td).text().trim()).get();

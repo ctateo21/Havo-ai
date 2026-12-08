@@ -61,3 +61,35 @@ test("a paid Phenix bill still reports charged gross taxes, not zero due", () =>
   });
   assert.equal(parseCollectorHtml($.html(),2026).combinedCents,452107);
 });
+const manateeBill = () => readFileSync("test/fixtures/estimators/manatee-2026-bill-taxes.html", "utf8");
+/** The captured bill as it looks for a parcel with no assessments: no #currentTableObject3. */
+function manateeWithoutAssessments(totals: { nav?: string | null; combined?: string | null } = {}): string {
+  const $ = load(manateeBill());
+  $("#currentTableObject3").remove();
+  $("p").each((_, el) => {
+    const text = $(el).text();
+    if (/TOTAL NON-AD VALOREM/i.test(text)) totals.nav === null ? $(el).remove() : $(el).text(`TOTAL NON-AD VALOREM ASSESSMENTS: ${totals.nav ?? "$0.00"}`);
+    if (/COMBINED TAXES/i.test(text)) totals.combined === null ? $(el).remove() : $(el).text(`COMBINED TAXES AND ASSESSMENTS: ${totals.combined ?? "$2,736.98"}`);
+  });
+  return $.html();
+}
+test("Manatee bill with assessments reads its lines and gross totals", () => {
+  const bill = parseCollectorHtml(manateeBill(), 2026);
+  assert.deepEqual([bill.adValoremCents, bill.navCents, bill.combinedCents], [273698, 174356, 448054]);
+  assert.ok(bill.lines.length > 0);
+  assert.equal(Math.round(bill.lines.reduce((s, l) => s + l.amount, 0) * 100), 174356);
+});
+test("Manatee bill without an assessments table reads ad valorem with $0 assessments", () => {
+  for (const html of [manateeWithoutAssessments(), manateeWithoutAssessments({ nav: null, combined: null })]) {
+    const bill = parseCollectorHtml(html, 2026);
+    assert.deepEqual([bill.adValoremCents, bill.navCents, bill.combinedCents, bill.lines], [273698, 0, 273698, []]);
+  }
+});
+test("Manatee totals that are missing or do not reconcile are still rejected", () => {
+  assert.throws(() => parseCollectorHtml(manateeWithoutAssessments({ combined: "$2,736.99" }), 2026), /do not reconcile/);
+  assert.throws(() => parseCollectorHtml(manateeWithoutAssessments({ nav: "$10.00", combined: "$2,746.98" }), 2026), /assessment lines missing/);
+  assert.throws(() => parseCollectorHtml(manateeBill().replace(/TOTAL AD VALOREM TAXES:[^<]*/, ""), 2026));
+  assert.throws(() => parseCollectorHtml(manateeBill().replace(/COMBINED TAXES AND ASSESSMENTS:[^<]*/, ""), 2026), /gross totals missing/);
+  assert.throws(() => parseCollectorHtml(manateeBill().replace("$1,743.56", "$1,743.57").replace("$4,480.54", "$4,480.55"), 2026), /do not reconcile/);
+  assert.throws(() => parseCollectorHtml(manateeWithoutAssessments().replace(/2026/g, "2025"), 2026), /2026 bill not found/);
+});
