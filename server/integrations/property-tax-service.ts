@@ -513,7 +513,7 @@ export async function getHillsboroughPurchaseTax(
     nonAdValoremLines: [],
     nonAdValoremPending: navPending,
     operationalError: navPending
-      ? `Ad valorem low-end estimate is $${adValorem.toFixed(2)}. The tax collector non-ad valorem bill was not retrieved (${billReason}). The yearly total is unavailable until that bill is attached. Nothing was substituted. Tyler bill lookups require APIFY_TOKEN in production.`
+      ? `Ad valorem low-end estimate is $${adValorem.toFixed(2)}. The tax collector non-ad valorem bill was not retrieved (${billReason}). The yearly total is unavailable until that bill is attached. Nothing was substituted.`
       : undefined,
     sourceLabel,
     taxYear: bill.state === "ready" ? bill.taxYear : null,
