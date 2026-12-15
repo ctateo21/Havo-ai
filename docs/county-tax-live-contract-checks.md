@@ -25,12 +25,19 @@ through `officialParcelTax` → `fetchOfficialBill`
 - **Hillsborough, Pasco, Hernando, Sarasota, Lee, Collier:** the TaxSys
   `county-taxes.net` account and annual bill pages, read through Firecrawl
   (`server/integrations/firecrawl-tax.ts`). A browser session is used only when
-  the search page does not redirect straight to the account. The account must
-  decode to the county's `real_estate` account, and the bill must contain the
+  the search page does not redirect straight to the account. When the search
+  also lists tangible or business-tax accounts that mention the parcel, the
+  result whose own account number is the parcel is chosen; it fails unless
+  exactly one such real-estate result exists. The opened account must decode
+  to the county's `real_estate` account, and the bill must contain the
   requested parcel.
+- **Manatee** bills omit the assessments table when a parcel has no non-ad
+  valorem assessments; those bills read as $0 assessments.
 
 Every bill must reconcile: ad valorem + non-ad valorem = combined, and the
 assessment lines must add up to the non-ad valorem total, all in integer cents.
+The live check additionally requires ad valorem and combined totals above $0
+(`server/integrations/official-bill-contract.ts`).
 
 The legacy Apify Website Content Crawler path for TaxSys was retired. Apify is
 still used for Zillow (`server/integrations/apify-zillow.ts`) and Realtor
@@ -45,7 +52,7 @@ still used for Zillow (`server/integrations/apify-zillow.ts`) and Realtor
   city; the production collector identifier (folio for Hillsborough/Hernando,
   parcel ID otherwise) is passed to `fetchOfficialBill` for the current bill
   year; and the returned bill has the production shape, the current tax year,
-  reconciled cents, the expected collector host, and (TaxSys) a real-estate
+  reconciled cents, ad valorem and combined totals above $0, the expected collector host, and (TaxSys) a real-estate
   account and annual bill URL. The Pinellas bill situs must equal the fixture.
 
 No tax dollar amount is pinned; amounts change every year.
@@ -72,24 +79,36 @@ alert.
 
 ## Public fixtures
 
-The committed fixtures are public-facing, non-residential locations:
+Bill fixtures must be ordinary **taxable** parcels. Government-owned and other
+exempt parcels bill $0 ad valorem, which hides reader failures, so the check
+fails whenever a bill's ad valorem tax or combined total is $0 or missing.
+Non-ad valorem assessments may be $0 (many homes have none).
 
-- Pinellas: `501 5th Ave NE, St Petersburg, FL 33701`
-- Manatee: `1305 17th St W, Palmetto, FL 34221` (county-owned fairgrounds)
+Bill fixtures:
+
+- Pinellas: `501 5th Ave NE, St Petersburg, FL 33701` (commercial)
 - Polk: `45098 Hwy 54, Lakeland, FL 33809` (commercial utility parcel)
-- Hillsborough: `601 E Kennedy Blvd, Tampa, FL 33602` (County Center)
-- Lee: `2115 Second St, Fort Myers, FL 33901` (county administration)
+- Manatee: `1318 67th St W, Bradenton, FL 34209` (single-family home with no
+  assessments, so the collector omits the assessments table)
+- Hillsborough: `19859 Angel Ln, Odessa, FL 33556` (single-family home)
+- Lee: `18226 Maple Rd, Fort Myers, FL 33967` (single-family home; the
+  search also lists business-tax accounts for the same parcel)
+
+The Pinellas and Manatee parcel-lookup shape checks use
+`501 5th Ave NE, St Petersburg` and `1305 17th St W, Palmetto` (county-owned
+fairgrounds); they do not check bill amounts.
 
 ## Rotating a fixture
 
 Rotate a fixture only when the county record itself has legitimately changed,
 not merely because the provider is temporarily unavailable.
 
-1. Choose a stable public civic or public-facing commercial property. Do not
-   commit a private residence or a customer address.
+1. Choose a taxable parcel from public county records (not government-owned
+   or otherwise exempt). Never use a customer address, and do not put owner
+   names in code, fixtures or PR text.
 2. Confirm the exact canonical situs street and city from the parcel resolver.
 3. Confirm the collector shows exactly one real-estate account and a current
-   annual bill for that parcel.
+   annual bill with ad valorem tax above $0.
 4. Update the fixture in `scripts/county-tax-live-contract.test.ts`. Do not pin
    its parcel ID or any tax dollar amount.
 5. Run `npm run test:live:county-tax` twice.

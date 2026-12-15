@@ -7,9 +7,11 @@
  * TaxSys counties (Hillsborough, Lee) come from county-taxes.net through
  * Firecrawl and are skipped when FIRECRAWL_API_KEY is absent.
  *
- * Fixtures are public parcels only: the earlier contract fixtures plus
- * government-owned buildings. Bill amounts change every year, so only the
- * bill shape, identity and reconciliation are asserted.
+ * Bill fixtures are public, taxable parcels (single-family homes, plus the
+ * existing Pinellas and Polk commercial fixtures). Government-owned parcels
+ * are exempt and bill $0 ad valorem, so they must not be used here. Every
+ * bill must have ad valorem tax and a combined total above $0; non-ad valorem
+ * assessments may be $0. Amounts change every year, so none are pinned.
  *
  * Deliberately lives outside the normal unit-test globs. Run explicitly with:
  *   npm run test:live:county-tax
@@ -26,6 +28,7 @@ import {
   fetchOfficialBill,
   type OfficialBill,
 } from "../server/integrations/official-county-bills";
+import { assertTaxableBill } from "../server/integrations/official-bill-contract";
 import { currentBillYear } from "../server/integrations/official-tax-cache";
 import {
   resolveParcel,
@@ -63,21 +66,31 @@ const BILL_FIXTURES: BillFixture[] = [
     collectorHost: "polk.floridatax.us",
     firecrawl: false,
   },
-  { county: "manatee", ...MANATEE_FIXTURE, collectorHost: "secure.taxcollector.com", firecrawl: false },
   {
-    // Hillsborough County Center (county government building).
+    // Single-family home with no non-ad valorem assessments: the collector
+    // omits the assessments table, which the reader must still handle.
+    county: "manatee",
+    query: "1318 67th St W, Bradenton, FL 34209",
+    situsAddress: "1318 67TH ST W",
+    situsCity: "BRADENTON",
+    collectorHost: "secure.taxcollector.com",
+    firecrawl: false,
+  },
+  {
+    // Single-family home.
     county: "hillsborough",
-    query: "601 E Kennedy Blvd, Tampa, FL 33602",
-    situsAddress: "601 E KENNEDY BLVD",
-    situsCity: "TAMPA",
+    query: "19859 Angel Ln, Odessa, FL 33556",
+    situsAddress: "19859 ANGEL LN",
+    situsCity: "ODESSA",
     collectorHost: "county-taxes.net",
     firecrawl: true,
   },
   {
-    // Lee County administration building.
+    // Single-family home whose search also lists business-tax accounts for
+    // the same parcel; the reader must pick the real-estate account.
     county: "lee",
-    query: "2115 Second St, Fort Myers, FL 33901",
-    situsAddress: "2115 SECOND ST",
+    query: "18226 Maple Rd, Fort Myers, FL 33967",
+    situsAddress: "18226 MAPLE RD",
     situsCity: "FORT MYERS",
     collectorHost: "county-taxes.net",
     firecrawl: true,
@@ -95,31 +108,16 @@ function assertPositiveParcelId(value: string): void {
 
 const normalized = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-function assertCents(value: number, label: string): void {
-  assert.ok(Number.isSafeInteger(value) && value >= 0, `${label} must be non-negative integer cents`);
-}
-
-/** The shape production stores and shows; amounts change every tax year. */
+/** The shape production stores and shows, for a taxable parcel. */
 function assertOfficialBillShape(bill: OfficialBill, fixture: BillFixture, year: number): void {
   const keys = Object.keys(bill).filter(key => (bill as any)[key] !== undefined).sort();
   const expected = ["adValoremCents", "combinedCents", "fetchedAt", "lines", "navCents", "snapshot", "taxYear", "url"];
   if (fixture.county === "pinellas") expected.push("situsAddress");
   assert.deepEqual(keys, expected.sort());
   assert.equal(bill.taxYear, year, "bill must be the current annual bill year");
-  assertCents(bill.adValoremCents, "ad valorem");
-  assertCents(bill.navCents, "non-ad valorem");
-  assertCents(bill.combinedCents, "combined");
-  assert.equal(bill.adValoremCents + bill.navCents, bill.combinedCents, "ad valorem + non-ad valorem must equal the gross bill");
-  for (const line of bill.lines) {
-    assert.deepEqual(Object.keys(line).sort(), ["amount", "name"]);
-    assert.ok(line.name.trim().length > 0, "assessment line must be named");
-    assert.ok(Number.isFinite(line.amount) && line.amount >= 0, "assessment line must be a non-negative amount");
-  }
-  assert.equal(
-    Math.round(bill.lines.reduce((sum, line) => sum + line.amount, 0) * 100),
-    bill.navCents,
-    "assessment lines must reconcile to the non-ad valorem total",
-  );
+  // Ad valorem and combined > $0, all totals whole cents, everything reconciles.
+  assertTaxableBill(bill, `${fixture.county} ${year} bill`);
+  for (const line of bill.lines) assert.deepEqual(Object.keys(line).sort(), ["amount", "name"]);
   assert.equal(new URL(bill.url).hostname, fixture.collectorHost);
   assert.ok(Number.isFinite(Date.parse(bill.fetchedAt)));
   assert.equal(typeof bill.snapshot, "string");
