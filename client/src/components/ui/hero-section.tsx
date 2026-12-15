@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
-import { Search, LayoutDashboard, LogIn } from "lucide-react";
+import { Search, LayoutDashboard, LogIn, Check, UserPlus } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
 import AuthDialog from "@/components/ui/auth-dialog";
 import { useGooglePlaces } from "@/hooks/use-google-places";
@@ -39,6 +39,62 @@ function LoginOrDashboardButton() {
   );
 }
 
+// Only features that exist today. Rate-drop alerts are not listed: their
+// checks run only when an admin triggers them, so they are not yet automatic.
+const FREE_ACCOUNT_BENEFITS = [
+  "Save every Florida home you check, with its full monthly cost",
+  "Come back to your top 3 carrier insurance quotes without starting over",
+  "Download and share your estimates as PDFs",
+];
+
+function FreeAccountPitch() {
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<"signin" | "register">("register");
+  if (user) return <LoginOrDashboardButton />;
+  return (
+    <div
+      data-testid="free-account-pitch"
+      className="mx-auto max-w-xl rounded-2xl bg-background p-5 text-left shadow-lg sm:p-6"
+    >
+      <h2 className="font-display text-xl font-bold text-foreground sm:text-2xl">
+        Make a free account to keep your numbers
+      </h2>
+      <ul className="mt-3 space-y-2">
+        {FREE_ACCOUNT_BENEFITS.map(benefit => (
+          <li key={benefit} className="flex items-start gap-2 text-sm text-foreground/80 sm:text-base">
+            <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <span>{benefit}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <Button
+          type="button"
+          data-testid="button-create-free-account"
+          className="h-12 rounded-xl bg-secondary px-6 text-base font-semibold text-white hover:bg-secondary/90 gap-2"
+          onClick={() => { setTab("register"); setOpen(true); }}
+        >
+          <UserPlus className="h-4 w-4" aria-hidden="true" />
+          Create free account
+        </Button>
+        <p className="text-sm text-foreground/70">
+          Already have one?{" "}
+          <button
+            type="button"
+            className="font-semibold text-primary underline-offset-2 hover:underline"
+            onClick={() => { setTab("signin"); setOpen(true); }}
+          >
+            Log in
+          </button>
+        </p>
+      </div>
+      <p className="mt-3 text-xs text-foreground/60">Free. No credit card. Your phone number is optional.</p>
+      <AuthDialog open={open} onOpenChange={setOpen} defaultTab={tab} registerCopy="general" />
+    </div>
+  );
+}
+
 export default function HeroSection() {
   const [, setLocation] = useLocation();
   const { bindInputRef, inputRef } = useGooglePlaces({
@@ -55,7 +111,7 @@ export default function HeroSection() {
   };
 
   return (
-    <section className="relative min-h-[100vh] flex items-center justify-center">
+    <section className="relative min-h-[100vh] flex items-center justify-center py-16">
       <div className="absolute inset-0 bg-gradient-to-br from-primary via-primary/90 to-primary/70">
         <div className="absolute inset-0 bg-black/30" />
       </div>
@@ -89,9 +145,8 @@ export default function HeroSection() {
           </Button>
         </form>
 
-        <div className="mt-8 border-t border-white/20 pt-6">
-          <p className="text-white/60 text-sm mb-3">Already have an account?</p>
-          <LoginOrDashboardButton />
+        <div className="mt-8">
+          <FreeAccountPitch />
         </div>
       </div>
     </section>

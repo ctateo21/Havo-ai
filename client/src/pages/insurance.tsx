@@ -3266,7 +3266,7 @@ function InsuranceQuoteWorkspaceInner({ embedded }: InsuranceQuoteWorkspaceProps
                           variant="outline"
                           asChild
                         >
-                          <a href="mailto:christian@tateoco.com">
+                          <a href="mailto:sales@havofl.com">
                             Email Us
                           </a>
                         </Button>

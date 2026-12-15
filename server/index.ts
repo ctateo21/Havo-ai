@@ -1,4 +1,5 @@
 import express, { type Request, Response, NextFunction } from "express";
+import compression from "compression";
 import {installSecurity} from "./security-middleware";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
@@ -7,6 +8,9 @@ import { startIfwActivityClaimCleanup } from "./integrations/ifw-activity-claims
 
 const app = express();
 installSecurity(app);
+// Brotli or gzip for HTML, JS, CSS and JSON (negotiated from Accept-Encoding;
+// small responses under 1 KB are sent as-is).
+app.use(compression());
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 

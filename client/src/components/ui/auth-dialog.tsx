@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {MARKETING_CONSENT_TEXT} from "@shared/marketing-consent";
 import { useLocation } from "wouter";
 import {
@@ -16,7 +16,8 @@ import {
   register,
   requestPasswordReset,
 } from "@/lib/auth";
-import { trackEvent } from "@/lib/posthog";
+import { identifyUser, trackEvent } from "@/lib/posthog";
+import { firstTouchAnalyticsProps, readFirstTouch } from "@/lib/signup-attribution";
 import { useAuth } from "@/context/auth-context";
 
 // Default agent assigned to every newly-registered user. Routed to
@@ -39,6 +40,9 @@ interface AuthDialogProps {
   /** Most registrations go to the dashboard. Protected inline actions stay
    *  on the current page so their queued action can finish. */
   redirectAfterRegister?: boolean;
+  /** "estimate" (default) when opened from a quote to save it; "general"
+   *  when opened from the home page's free-account pitch. */
+  registerCopy?: "estimate" | "general";
 }
 
 export default function AuthDialog({
@@ -47,12 +51,19 @@ export default function AuthDialog({
   defaultTab = "signin",
   onAuthenticated,
   redirectAfterRegister = true,
+  registerCopy = "estimate",
 }: AuthDialogProps) {
   const { refresh } = useAuth();
   const [, setLocation] = useLocation();
 
   // "tabs" = normal Sign In / Create Account; "forgot" = reset-request view.
   const [mode, setMode] = useState<"tabs" | "forgot">("tabs");
+  // The active tab drives the heading, so "Create Account" never says
+  // "Welcome back". Each time the dialog opens it starts on defaultTab.
+  const [tab, setTab] = useState<"signin" | "register">(defaultTab);
+  useEffect(() => {
+    if (open) setTab(defaultTab);
+  }, [open, defaultTab]);
 
   // Sign-in state
   const [siEmail, setSiEmail] = useState("");
@@ -107,6 +118,8 @@ export default function AuthDialog({
     setSiLoading(false);
     if (!result.ok) { setSiError(result.error || "Login failed."); return; }
     trackEvent("account_signed_in");
+    const signedIn = getSession();
+    if (signedIn?.id) identifyUser(signedIn.id);
     refresh();
     if (getSession()) onAuthenticated?.();
     handleOpenChange(false);
@@ -122,10 +135,12 @@ export default function AuthDialog({
       setRegError("Please enter a valid email address.");
       return;
     }
+    // Phone and date of birth are optional here. A partly typed phone is
+    // still rejected so a typo never reaches the CRM.
     const phoneDigits = regPhone.replace(/\D/g, "");
-    if (phoneDigits.length < 10) { setRegError("Please enter a valid 10-digit cell number."); return; }
-    if (!normalizeDateOfBirth(regDateOfBirth)) {
-      setRegError("Please enter a valid date of birth.");
+    if (phoneDigits.length > 0 && phoneDigits.length < 10) { setRegError("Please enter a valid 10-digit cell number, or leave it blank."); return; }
+    if (regDateOfBirth && !normalizeDateOfBirth(regDateOfBirth)) {
+      setRegError("Please enter a valid date of birth, or leave it blank.");
       return;
     }
     if (regPassword.length < 8) { setRegError("Password must be at least 8 characters."); return; }
@@ -133,15 +148,22 @@ export default function AuthDialog({
     // Agent picker hidden for now — all new accounts default to the
     // FUB-routed "Team" assignment. See DEFAULT_AGENT_NAME above.
     setRegLoading(true);
+    const firstTouch = readFirstTouch();
     const result = await register(regName, regEmail, regPassword, {
-      phone: phoneDigits,
-      dateOfBirth: regDateOfBirth,
+      phone: phoneDigits || undefined,
+      dateOfBirth: regDateOfBirth || undefined,
       agent: DEFAULT_AGENT_NAME,
       marketingConsent,
+      signupAttribution: firstTouch,
     });
     setRegLoading(false);
+    if (result.accountCreated) {
+      // Count the sign-up even when email confirmation is still pending.
+      const props = firstTouchAnalyticsProps(firstTouch);
+      if (result.userId) identifyUser(result.userId, props);
+      trackEvent("account_created", props);
+    }
     if (!result.ok) { setRegError(result.error || "Registration failed."); return; }
-    trackEvent("account_created");
     refresh();
     if (getSession()) onAuthenticated?.();
     handleOpenChange(false);
@@ -172,16 +194,23 @@ export default function AuthDialog({
     setFpError(""); setFpSent(false);
   }
 
+  // A dialog opened from a quote (defaultTab="register") keeps its
+  // save-this-estimate wording; one opened from Log In shows plain copy.
+  const estimateCopy = defaultTab === "register" && registerCopy === "estimate";
   const title = mode === "forgot"
     ? "Reset your password"
-    : defaultTab === "register"
-      ? "Create a free account to save this estimate"
+    : tab === "register"
+      ? estimateCopy
+        ? "Create a free account to save this estimate"
+        : "Create your free Havo account"
       : "Welcome back to Havo";
 
   const description = mode === "forgot"
     ? "Enter your email and we'll send you a password reset link."
-    : defaultTab === "register"
-      ? "Run your first quote free, no sign-up needed. Create an account for another address or quote type, or to save, download, share, email, and request live carrier quotes. Your current draft stays here. Marketing consent is optional."
+    : tab === "register"
+      ? estimateCopy
+        ? "Run your first quote free, no sign-up needed. Create an account for another address or quote type, or to save, download, share, email, and request live carrier quotes. Your current draft stays here. Marketing consent is optional."
+        : "Save the homes you check, come back to your carrier quotes, and download or share your estimates. Free, with no credit card."
       : "Sign in to save, download, and revisit your property scenarios.";
 
   return (
@@ -240,7 +269,7 @@ export default function AuthDialog({
             )}
           </div>
         ) : (
-          <Tabs defaultValue={defaultTab} className="mt-2">
+          <Tabs value={tab} onValueChange={value => setTab(value === "register" ? "register" : "signin")} className="mt-2">
             <TabsList className="grid grid-cols-2 w-full">
               <TabsTrigger value="signin">Sign In</TabsTrigger>
               <TabsTrigger value="register">Create Account</TabsTrigger>
@@ -323,7 +352,7 @@ export default function AuthDialog({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="reg-phone">Cell Phone</Label>
+                  <Label htmlFor="reg-phone">Cell Phone <span className="font-normal text-muted-foreground">(optional)</span></Label>
                   <Input
                     id="reg-phone"
                     name="tel"
@@ -331,12 +360,11 @@ export default function AuthDialog({
                     placeholder="(555) 000-0000"
                     value={regPhone}
                     onChange={e => setRegPhone(formatPhone(e.target.value))}
-                    required
                     autoComplete="tel"
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="reg-date-of-birth">Date of Birth</Label>
+                  <Label htmlFor="reg-date-of-birth">Date of Birth <span className="font-normal text-muted-foreground">(optional)</span></Label>
                   <Input
                     id="reg-date-of-birth"
                     name="bday"
@@ -345,11 +373,10 @@ export default function AuthDialog({
                     max={new Date().toISOString().slice(0, 10)}
                     value={regDateOfBirth}
                     onChange={e => setRegDateOfBirth(e.target.value)}
-                    required
                     autoComplete="bday"
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Required by insurance carriers when you request live quotes.
+                    Only needed for live carrier quotes. We'll ask for it then if you skip it now.
                   </p>
                 </div>
                 <div className="space-y-1">

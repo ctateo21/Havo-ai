@@ -317,7 +317,7 @@ test("signup after leaving a quote promotes the local draft with existing accoun
   await price.fill("429750");
   await price.blur();
   await page.goto("/");
-  await page.getByRole("button", { name: "Log In / Create Account", exact: true }).click();
+  await page.getByTestId("button-create-free-account").click();
   await page.getByRole("tab", { name: "Create Account", exact: true }).click();
   await page.locator("#reg-name").fill("Marisol Vega");
   await page.locator("#reg-email").fill(user.email);

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Helmet } from "react-helmet";
 import { Link } from "wouter";
 import ReactMarkdown from "react-markdown";
@@ -38,6 +39,17 @@ function buildFaqJsonLd() {
 
 export default function Education() {
   const faqJsonLd = buildFaqJsonLd();
+
+  // A link such as /education#florida-homeowners-insurance-cost arrives
+  // before the topics render, so scroll to the section once they exist.
+  useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (!id) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
   if (import.meta.env.DEV) {
   }

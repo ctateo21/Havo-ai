@@ -51,4 +51,15 @@ export function trackEvent(name: string, data?: AnalyticsData): void {
   }
 }
 
+/** Link analytics to the signed-in account by its opaque Supabase id (never
+ * an email or phone). set_once keeps the first-touch source on the person. */
+export function identifyUser(userId: string, setOnce?: AnalyticsData): void {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    if (_initialized) posthog.identify(userId, undefined, setOnce);
+  } catch {
+    // Analytics must never break the app.
+  }
+}
+
 export { posthog };
