@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Shield, CheckCircle, ChevronRight, Download } from "lucide-react";
+import { Loader2, Shield, CheckCircle, ChevronRight, BookOpen } from "lucide-react";
 
 interface InsuranceQuote {
   quoteId: string;
@@ -27,6 +27,8 @@ interface InsuranceResultsProps {
   isLoading: boolean;
   error: string | null;
 }
+
+export const HAVO_INSURANCE_GUIDE_PATH = "/education#florida-homeowners-insurance-cost";
 
 export default function InsuranceResults({ quote, isLoading, error }: InsuranceResultsProps) {
   const [selectedPlan, setSelectedPlan] = useState<number | null>(null);
@@ -158,8 +160,9 @@ export default function InsuranceResults({ quote, isLoading, error }: InsuranceR
 
         <div className="flex justify-between items-center">
           <Button asChild className="group border-primary text-primary hover:bg-primary hover:text-white">
-            <a href="https://tateoco.com/florida-homeowners-insurance-guide/?utm_source=Insurance&utm_medium=form&utm_campaign=HOI_guide" target="_blank" rel="noopener noreferrer">
-              <Download className="mr-2 h-4 w-4 transition-transform group-hover:translate-y-0.5" />
+            {/* Havo's own Florida homeowners insurance guide (Education page). */}
+            <a href={HAVO_INSURANCE_GUIDE_PATH}>
+              <BookOpen className="mr-2 h-4 w-4" />
               Florida Homeowners Insurance Guide
             </a>
           </Button>

@@ -8,6 +8,7 @@ import {
 } from "./insurance-from-property";
 import { normalizePropertyKey } from "./property-key";
 import { trackEvent } from "./posthog";
+import { sanitizeSignupAttribution, type SignupAttribution } from "@shared/signup-attribution";
 import {
   effectiveAnnualFloodInsurance,
   sanitizeSavedPurchaseFloodSnapshot,
@@ -2025,16 +2026,20 @@ export async function register(
   name: string,
   email: string,
   password: string,
-  opts?: { phone?: string; agent?: string; dateOfBirth?: string; marketingConsent?:boolean }
-): Promise<{ ok: boolean; error?: string }> {
+  opts?: { phone?: string; agent?: string; dateOfBirth?: string; marketingConsent?:boolean; signupAttribution?: SignupAttribution | null }
+): Promise<{ ok: boolean; error?: string; userId?: string; accountCreated?: boolean }> {
   if (!supabaseReady) return NOT_CONFIGURED;
   if(password.length<8)return {ok:false,error:"Password must be at least 8 characters."};
   const cleanEmail = email.toLowerCase().trim();
   const cleanPhone = opts?.phone?.trim() || "";
-  const dateOfBirth = normalizeDateOfBirth(opts?.dateOfBirth);
-  if (!dateOfBirth) {
+  // Date of birth is optional at sign-up. Carriers need it only for live
+  // quotes, and the insurance page asks for it at that step.
+  const rawDateOfBirth = opts?.dateOfBirth?.trim() || "";
+  const dateOfBirth = rawDateOfBirth ? normalizeDateOfBirth(rawDateOfBirth) : null;
+  if (rawDateOfBirth && !dateOfBirth) {
     return { ok: false, error: "Please enter a valid date of birth." };
   }
+  const signupAttribution = sanitizeSignupAttribution(opts?.signupAttribution ?? null);
   const profileSetupNonce = crypto.randomUUID();
   const { data, error } = await supabase.auth.signUp({
     email: cleanEmail,
@@ -2044,6 +2049,8 @@ export async function register(
         name: name.trim(),
         phone: cleanPhone || null,
         agent: opts?.agent?.trim() || null,
+        // First-touch source (UTM / referrer) for CRM and analytics.
+        signup_attribution: signupAttribution,
         // Non-sensitive, short-lived proof used by our server to finish the
         // protected profile even when email confirmation yields no session.
         profile_setup_nonce: profileSetupNonce,
@@ -2062,7 +2069,7 @@ export async function register(
     body: JSON.stringify({
       userId: data.user.id,
       profileSetupNonce,
-      dateOfBirth,
+      ...(dateOfBirth ? { dateOfBirth } : {}),
       marketingConsent:opts?.marketingConsent===true,
     }),
   });
@@ -2071,16 +2078,18 @@ export async function register(
     return {
       ok: false,
       error: "Your account was created, but your profile could not be saved. Please sign in and try again.",
+      userId: data.user.id,
+      accountCreated: true,
     };
   }
   // Some Supabase projects require email confirmation — the server-side step
   // above still saved DOB before we ask the user to confirm and sign in.
   if (!data.session) {
-    return { ok: false, error: "Check your email to confirm your account, then sign in." };
+    return { ok: false, error: "Check your email to confirm your account, then sign in.", userId: data.user.id, accountCreated: true };
   }
   await hydrateFromSupabase();
   void notifyAccountEvent("account_created");
-  return { ok: true };
+  return { ok: true, userId: data.user.id, accountCreated: true };
 }
 
 export async function login(email: string, password: string): Promise<{ ok: boolean; error?: string }> {

@@ -89,6 +89,7 @@ import { sendWelcomeEmail, sendInternalAlert } from "./integrations/property-ale
 import { sendLiveInsuranceLeadAlert } from "./integrations/live-insurance-lead-alert";
 import { createLiveQuoteClickAlerter, LIVE_QUOTE_ALERT_DEDUPE_MS, registerLiveQuoteClickRoute } from "./integrations/live-quote-click-alert";
 import { checkCrmConsent } from "./integrations/crm-consent-gate";
+import { sanitizeSignupAttribution, signupAttributionNote, signupAttributionTags } from "@shared/signup-attribution";
 import { startOnboardingCampaign, resumeOnboardingCampaigns, unsubscribeFromCampaign } from "./integrations/onboarding-emails";
 import { getOrGenerateMarketAnalysis, type ListingInput } from "./integrations/listing-market-analysis";
 import { enrichListingFromPropertyCache } from "./integrations/listing-enrichment";
@@ -1008,10 +1009,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const input = z.object({
           userId: z.string().uuid(),
           profileSetupNonce: z.string().uuid(),
-          dateOfBirth: z.string(),
+          // Optional at sign-up; the live-quote step asks for it later.
+          dateOfBirth: z.string().nullish(),
           marketingConsent:z.boolean().default(false),
         }).parse(req.body);
-        if (!validProfileDateOfBirth(input.dateOfBirth)) {
+        const dateOfBirth = input.dateOfBirth?.trim() || null;
+        if (dateOfBirth !== null && !validProfileDateOfBirth(dateOfBirth)) {
           return res
             .status(400)
             .json({ error: "Invalid date of birth" });
@@ -1041,10 +1044,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
             .json({ error: "Registration could not be verified" });
         }
 
-        await savePrivateDateOfBirth(
-          authUser.id,
-          input.dateOfBirth,
-        );
+        // private_user_profiles.date_of_birth is NOT NULL, so a sign-up
+        // without a date of birth simply has no private profile row yet.
+        if (dateOfBirth !== null) {
+          await savePrivateDateOfBirth(
+            authUser.id,
+            dateOfBirth,
+          );
+        }
         const consent=await supabaseAdmin.from("marketing_consent_records").insert({user_id:authUser.id,phone:metadata.phone??null,consent:input.marketingConsent,wording:MARKETING_CONSENT_TEXT,version:MARKETING_CONSENT_VERSION,ip:req.ip,user_agent:req.get("user-agent")?.slice(0,1000)});
         if(consent.error)return res.status(503).json({error:"Consent could not be saved. Please try again."});
 
@@ -2705,6 +2712,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     messageHeader?: string;
     source?: string;
     referral?: ReferralPayload;
+    /** FUB tags for a newly created contact. */
+    tags?: string[];
+    /** Account id whose stored consent applies when no phone was given. */
+    consentUserId?: string;
   }) {
     // Contact storage is retained internally. Never enroll a person in CRM
     // calling/texting workflows unless a server-owned consent record permits it.
@@ -2713,7 +2724,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const consent=await checkCrmConsent({
       latestLeadConsent:async phoneE164=>await db.from("private_leads").select("marketing_consent,consent_at").eq("phone",phoneE164).order("consent_at",{ascending:false}).limit(1),
       latestAccountConsent:async phones=>await db.from("marketing_consent_records").select("consent,recorded_at").in("phone",phones).order("recorded_at",{ascending:false}).limit(1),
-    },params.phone);
+      latestAccountConsentByUser:async userId=>await db.from("marketing_consent_records").select("consent,recorded_at").eq("user_id",userId).order("recorded_at",{ascending:false}).limit(1),
+    },params.phone,params.consentUserId);
     if(consent==="unavailable")return {ok:false,noteAdded:false,personId:null,skipped:true,error:"Consent could not be checked"};
     if(consent!=="allowed")return {ok:true,noteAdded:false,personId:null,skipped:true,error:null};
     const apiKey = process.env.FOLLOWUPBOSS_API_KEY;
@@ -2776,6 +2788,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         email:     params.email,
       };
       if (phoneDigits) person.phone = phoneDigits;
+      if (params.tags?.length) person.tags = params.tags;
       const payload: Record<string, any> = {
         source:  params.source ?? "Tateo & Co Website",
         type:    "Property Inquiry",
@@ -3357,18 +3370,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
         event === "account_created"
           ? "User created a free account in the platform."
           : "User signed into their account.";
+      // First-touch source saved at sign-up (browser-supplied, so re-sanitized).
+      const attribution = event === "account_created"
+        ? sanitizeSignupAttribution(meta.signup_attribution)
+        : null;
 
       console.log(`[fub] ${event} start`);
 
       // Non-blocking — never fail the request if FUB has an issue.
-      createFollowUpBossContact({
+      const crmContact = {
         firstName,
         lastName,
         email,
         phone,
         agent: "Team",
         messageHeader,
-      })
+        consentUserId: user.id,
+      };
+      (event === "account_created"
+        ? createFollowUpBossContact({
+          ...crmContact,
+          source: "havofl.com - ACCOUNT SIGNUP",
+          scenarioDetails: signupAttributionNote(attribution),
+          tags: signupAttributionTags(attribution),
+        })
+        : createFollowUpBossContact(crmContact))
         .then(() => console.log(`[fub] ${event} success`))
         .catch((err) => console.error(`[fub] ${event} error:`, err.message));
 
