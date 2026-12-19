@@ -3,6 +3,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Shield, CheckCircle, ChevronRight, BookOpen } from "lucide-react";
+import {
+  HAVO_INSURANCE_GUIDE_LABEL,
+  HAVO_INSURANCE_GUIDE_PATH,
+} from "@/components/insurance/insurance-guide-link";
 
 interface InsuranceQuote {
   quoteId: string;
@@ -28,7 +32,7 @@ interface InsuranceResultsProps {
   error: string | null;
 }
 
-export const HAVO_INSURANCE_GUIDE_PATH = "/education#florida-homeowners-insurance-cost";
+export { HAVO_INSURANCE_GUIDE_PATH };
 
 export default function InsuranceResults({ quote, isLoading, error }: InsuranceResultsProps) {
   const [selectedPlan, setSelectedPlan] = useState<number | null>(null);
@@ -163,7 +167,7 @@ export default function InsuranceResults({ quote, isLoading, error }: InsuranceR
             {/* Havo's own Florida homeowners insurance guide (Education page). */}
             <a href={HAVO_INSURANCE_GUIDE_PATH}>
               <BookOpen className="mr-2 h-4 w-4" />
-              Florida Homeowners Insurance Guide
+              {HAVO_INSURANCE_GUIDE_LABEL}
             </a>
           </Button>
 

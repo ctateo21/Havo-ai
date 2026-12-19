@@ -1,6 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import { normalizeQuoteAddress } from "../../../../shared/quote-address";
 
+test("insurance page shows the Havo homeowners guide link", async ({ page }) => {
+  await fixture(page, { rate: 250 });
+  const guide = page.getByTestId("insurance-guide-link");
+  await expect(guide).toBeVisible();
+  await expect(guide).toHaveAttribute("href", "/education#florida-homeowners-insurance-cost");
+  await expect(guide).toHaveText("Florida Homeowners Insurance Guide");
+  await expect(page.locator('a[href*="tateoco.com/florida-homeowners-insurance-guide"]')).toHaveCount(0);
+  await guide.click();
+  await expect(page).toHaveURL(/\/education#florida-homeowners-insurance-cost/);
+  await expect(page.locator("#florida-homeowners-insurance-cost")).toBeVisible();
+});
+
 test("mobile current home form closes blank and populated without assuming mortgage",async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await fixture(page,{rate:250});

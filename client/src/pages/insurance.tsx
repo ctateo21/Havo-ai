@@ -80,6 +80,7 @@ import {
 import { useGooglePlaces } from "@/hooks/use-google-places";
 import LeadCaptureDialog from "@/components/ui/lead-capture-dialog";
 import AgentVerificationSummary from "@/components/insurance/agent-verification-summary";
+import { InsuranceGuideLink } from "@/components/insurance/insurance-guide-link";
 import { trackEvent } from "@/lib/posthog";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -3280,6 +3281,9 @@ function InsuranceQuoteWorkspaceInner({ embedded }: InsuranceQuoteWorkspaceProps
   );
   const estimateDisclaimer = (
   <>
+          <div className="pb-3">
+            <InsuranceGuideLink />
+          </div>
           <p className="text-xs text-muted-foreground text-center leading-relaxed pb-4">
             These are estimates only based on regional data, property characteristics, and standard assumptions. Results vary by specific property inspection and market availability. Not a binding quote. Coverage not effective until confirmed by a licensed agent. Tateo Insurance Corp (Company) - License #L132640. Paul Christian Tateo (Agent) - License #W142842.
           </p>
@@ -3492,6 +3496,7 @@ function InsuranceQuoteWorkspaceInner({ embedded }: InsuranceQuoteWorkspaceProps
                   </button>
                 </div>
               )}
+              <InsuranceGuideLink />
             </CardContent>
           </Card>
         </div>

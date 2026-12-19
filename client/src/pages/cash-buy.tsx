@@ -45,6 +45,7 @@ import PropertyInsuranceSimulator, {
   DEFAULT_INSURANCE_FACTORS, getInsRegionFromAddress, calcInsurancePremium,
   type InsuranceFactors,
 } from "@/components/insurance/property-insurance-simulator";
+import { InsuranceGuideLink } from "@/components/insurance/insurance-guide-link";
 
 // ─── helpers ─────────────────────────────────────────────────────────
 
@@ -1297,6 +1298,7 @@ export default function CashBuyPage() {
             onFactorsChange={handleInsuranceFactors}
             onPremiumChange={handleInsurancePremium}
           />
+          <InsuranceGuideLink />
 
           {isPlaceholder && (
             <div className="rounded-md border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground flex items-center gap-2">
