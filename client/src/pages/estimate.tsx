@@ -129,6 +129,7 @@ import { useToast } from "@/hooks/use-toast";
 import { authedFetch } from "@/lib/authed-fetch";
 import { jsPDF } from "jspdf";
 import { InsuranceEstimateForm, type InsurancePolicyType, type ResidenceUse, type RentalTerm } from "@/components/insurance/insurance-estimate-form";
+import { InsuranceGuideLink } from "@/components/insurance/insurance-guide-link";
 import {
   effectiveAnnualFloodInsurance,
   FLOOD_HOA_ASSUMPTION_NOTE,
@@ -6635,6 +6636,7 @@ export default function Estimate() {
                     <p className="text-center text-[10px] leading-relaxed text-muted-foreground">
                       Real-time carrier rates via Tateo &amp; Co. A licensed team member may follow up to review coverage.
                     </p>
+                    <InsuranceGuideLink />
                   </CardContent>
                 </Card>
                 {showInlineInsuranceQuote && authUser && address && address !== "Unknown Address" && (

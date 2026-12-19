@@ -267,6 +267,12 @@ for (const viewport of VIEWPORTS) {
         expect(box!.x + box!.width, `${name} arrow right edge`).toBeLessThanOrEqual(viewport.width);
       }
       await expectFitsViewport(page, "estimate page 4");
+      const estimateGuide = page.getByTestId("insurance-guide-link");
+      await expect(estimateGuide).toBeVisible();
+      await expect(estimateGuide).toHaveAttribute("href", "/education#florida-homeowners-insurance-cost");
+      const estimateGuideBox = await estimateGuide.boundingBox();
+      expect(estimateGuideBox, "estimate insurance guide link").not.toBeNull();
+      expect(estimateGuideBox!.x + estimateGuideBox!.width, "estimate insurance guide link right edge").toBeLessThanOrEqual(viewport.width);
       if (viewport.width < 768) await expectNoZoomOnFocus(page, "estimate page 4");
     });
 
@@ -287,6 +293,20 @@ for (const viewport of VIEWPORTS) {
           await expect(prompt).toBeVisible();
           const box = await prompt.boundingBox();
           expect(box!.x + box!.width, "guest live-quote prompt right edge").toBeLessThanOrEqual(viewport.width);
+          const guide = page.getByTestId("insurance-guide-link");
+          await expect(guide).toBeVisible();
+          await expect(guide).toHaveAttribute("href", "/education#florida-homeowners-insurance-cost");
+          const guideBox = await guide.boundingBox();
+          expect(guideBox, "insurance guide link").not.toBeNull();
+          expect(guideBox!.x, "insurance guide link left edge").toBeGreaterThanOrEqual(0);
+          expect(guideBox!.x + guideBox!.width, "insurance guide link right edge").toBeLessThanOrEqual(viewport.width);
+        }
+        if (name === "cash-buy") {
+          const guide = page.getByTestId("insurance-guide-link");
+          await expect(guide).toBeVisible();
+          const guideBox = await guide.boundingBox();
+          expect(guideBox, "cash-buy insurance guide link").not.toBeNull();
+          expect(guideBox!.x + guideBox!.width, "cash-buy insurance guide link right edge").toBeLessThanOrEqual(viewport.width);
         }
         await expectFitsViewport(page, name);
         if (viewport.width < 768) await expectNoZoomOnFocus(page, name);
@@ -337,6 +357,7 @@ for (const viewport of VIEWPORTS) {
       const toggle = page.getByRole("button", { name: "Edit rating details" });
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
       await expect(page.getByTestId("insurance-rating-details")).toBeHidden();
+      await expect(page.getByTestId("insurance-guide-link")).toBeVisible();
       await expectFitsViewport(page, "insurance returning with saved quotes (collapsed)");
       await toggle.click();
       await expect(page.getByRole("button", { name: "Hide rating details" })).toHaveAttribute("aria-expanded", "true");
@@ -344,6 +365,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByText("General Insurance Estimate")).toBeVisible();
       // Re-running is available exactly as before once the details are open.
       await expect(page.getByRole("button", { name: "Get Live Quotes" })).toBeVisible();
+      await expect(page.getByTestId("insurance-guide-link")).toBeVisible();
       await expectFitsViewport(page, "insurance returning with saved quotes (expanded)");
     });
 
