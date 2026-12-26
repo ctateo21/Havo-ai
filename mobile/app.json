@@ -1,0 +1,71 @@
+{
+  "expo": {
+    "name": "Havo",
+    "slug": "havo",
+    "scheme": "havo",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F8F6F1"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.havofl.app",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Havo uses your location to suggest the Florida home you are standing near and estimate its monthly cost.",
+        "NSUserNotificationsUsageDescription": "Havo can notify you later if rates drop on a saved home."
+      },
+      "config": {
+        "usesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.havofl.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#007f77"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-font",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Havo uses your location to suggest the Florida home you are standing near and estimate its monthly cost."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#007f77"
+        }
+      ],
+      "expo-status-bar",
+      "expo-splash-screen"
+    ],
+    "extra": {
+      "apiUrl": "https://havofl.com",
+      "supabaseUrl": "https://bsbdyjafmilkbzpmfwsd.supabase.co",
+      "supabaseAnonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJzYmR5amFmbWlsa2J6cG1md3NkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyMjI2MzAsImV4cCI6MjA5NDc5ODYzMH0.Zamc8zcR9p8DN69NcZ_kC8ldJ3jTkwHn2evmRgN819w",
+      "eas": {
+        "projectId": ""
+      }
+    }
+  }
+}
