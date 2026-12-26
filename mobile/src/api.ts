@@ -41,7 +41,7 @@ async function headers(extra?: Record<string, string>): Promise<Record<string, s
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
-    credentials: Platform.OS === "web" ? "omit" : "include",
+    credentials: Platform.OS === "web" && API_URL ? "omit" : "include",
     headers: {
       ...(await headers()),
       ...(init.headers as Record<string, string> | undefined),

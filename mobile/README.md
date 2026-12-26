@@ -17,6 +17,16 @@ npx expo start
 
 The sample address on the Estimate tab is a Tampa home used for smoke checks.
 
+### Hosted web preview
+
+The preview build talks to `/api` on the same host. `scripts/preview-server.mjs` serves `dist/` and forwards those requests to havofl.com, rewriting the first-quote cookie so mobile Safari can complete the guest check.
+
+```bash
+cd mobile
+npm run export:web
+npm run preview
+```
+
 ### Expo web (this Linux environment)
 
 Browsers send an `Origin` header that production CORS rejects. Native iPhone requests do not send `Origin`. For web screenshots:

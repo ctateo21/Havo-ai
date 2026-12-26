@@ -10,6 +10,8 @@
     "web": "expo start --web",
     "test": "tsx --test src/*.test.ts",
     "smoke": "tsx scripts/smoke-estimate.ts",
+    "export:web": "EXPO_PUBLIC_API_URL= expo export --platform web",
+    "preview": "node scripts/preview-server.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
