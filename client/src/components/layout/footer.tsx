@@ -236,6 +236,48 @@ export default function Footer() {
                   </Link>
                 </li>
                 <li>
+                  <Link href="/tampa-bay-home-costs"
+                    className="text-white/90
+                      hover:text-[#00B6A9]">
+                    Tampa Bay Home Costs
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/tampa-bay-home-costs/hillsborough"
+                    className="text-white/90
+                      hover:text-[#00B6A9]">
+                    Hillsborough County
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/tampa-bay-home-costs/pinellas"
+                    className="text-white/90
+                      hover:text-[#00B6A9]">
+                    Pinellas County
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/tampa-bay-home-costs/pasco"
+                    className="text-white/90
+                      hover:text-[#00B6A9]">
+                    Pasco County
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/tampa-bay-home-costs/polk"
+                    className="text-white/90
+                      hover:text-[#00B6A9]">
+                    Polk County
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/tampa-bay-home-costs/sarasota"
+                    className="text-white/90
+                      hover:text-[#00B6A9]">
+                    Sarasota County
+                  </Link>
+                </li>
+                <li>
                   <Link href=
                     "/florida-homeowners-insurance-cost"
                     className="text-white/90

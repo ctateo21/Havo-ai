@@ -16,7 +16,27 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/context/auth-context";
 import AuthDialog from "@/components/ui/auth-dialog";
-import havoLogo from "@assets/havo-logo.png";
+
+function HavoLogo({ className }: { className?: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <span className="font-display text-3xl font-extrabold tracking-tight text-[#0F1B3D]">
+        havo<span className="text-primary">.</span>
+      </span>
+    );
+  }
+  return (
+    <img
+      src="/havo-logo.png"
+      alt="Havo"
+      width={27}
+      height={40}
+      className={className}
+      onError={() => setFailed(true)}
+    />
+  );
+}
 
 const TEAM_EMAILS = new Set([
   "christian@tateoco.com",
@@ -106,7 +126,7 @@ export default function Header() {
       <div className="container mx-auto px-4 py-4 flex justify-between items-center">
         <div className="flex items-center">
           <Link href={user ? "/dashboard" : "/"} className="flex items-center">
-            <img src={havoLogo} alt="Havo" className="h-10 w-auto" />
+            <HavoLogo className="h-10 w-auto" />
           </Link>
         </div>
 
@@ -198,7 +218,7 @@ export default function Header() {
           </SheetTrigger>
           <SheetContent side="right" className="w-[300px] sm:w-[400px]">
             <div className="flex items-center mb-6">
-              <img src={havoLogo} alt="Havo" className="h-10 w-auto" />
+              <HavoLogo className="h-10 w-auto" />
             </div>
 
             {user && (

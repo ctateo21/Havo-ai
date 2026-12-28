@@ -43,6 +43,9 @@ interface AuthDialogProps {
   /** "estimate" (default) when opened from a quote to save it; "general"
    *  when opened from the home page's free-account pitch. */
   registerCopy?: "estimate" | "general";
+  /** Results-screen reason for the account. Email and password stay the
+   * sign-up path; this only changes the heading so the reason is obvious. */
+  signupIntent?: "save" | "email" | "alert";
 }
 
 export default function AuthDialog({
@@ -52,6 +55,7 @@ export default function AuthDialog({
   onAuthenticated,
   redirectAfterRegister = true,
   registerCopy = "estimate",
+  signupIntent,
 }: AuthDialogProps) {
   const { refresh } = useAuth();
   const [, setLocation] = useLocation();
@@ -197,20 +201,34 @@ export default function AuthDialog({
   // A dialog opened from a quote (defaultTab="register") keeps its
   // save-this-estimate wording; one opened from Log In shows plain copy.
   const estimateCopy = defaultTab === "register" && registerCopy === "estimate";
+  const intentTitle = signupIntent === "save"
+    ? "Save and compare this home"
+    : signupIntent === "email"
+      ? "Email me this breakdown"
+      : signupIntent === "alert"
+        ? "Alert me if rates drop"
+        : null;
+  const intentDescription = signupIntent === "save"
+    ? "Create a free account and this home stays on your dashboard next to the next one you check. Your draft stays on this page. Phone, date of birth, and marketing texts are optional."
+    : signupIntent === "email"
+      ? "Create a free account and we'll open an email with this planning estimate addressed to you. The full breakdown is saved on the account. Phone, date of birth, and marketing texts are optional."
+      : signupIntent === "alert"
+        ? "Create a free account to save this home and email you when a Havo rate check finds a lower rate. Insurance quotes stay on the home so you can rerun them. Phone, date of birth, and marketing texts are optional."
+        : null;
   const title = mode === "forgot"
     ? "Reset your password"
     : tab === "register"
-      ? estimateCopy
+      ? intentTitle ?? (estimateCopy
         ? "Create a free account to save this estimate"
-        : "Create your free Havo account"
+        : "Create your free Havo account")
       : "Welcome back to Havo";
 
   const description = mode === "forgot"
     ? "Enter your email and we'll send you a password reset link."
     : tab === "register"
-      ? estimateCopy
+      ? intentDescription ?? (estimateCopy
         ? "Run your first quote free, no sign-up needed. Create an account for another address or quote type, or to save, download, share, email, and request live carrier quotes. Your current draft stays here. Marketing consent is optional."
-        : "Save the homes you check, come back to your carrier quotes, and download or share your estimates. Free, with no credit card."
+        : "Save the homes you check, come back to your carrier quotes, and download or share your estimates. Free, with no credit card.")
       : "Sign in to save, download, and revisit your property scenarios.";
 
   return (
@@ -316,7 +334,7 @@ export default function AuthDialog({
                     <AlertDescription>{siError}</AlertDescription>
                   </Alert>
                 )}
-                <Button type="submit" className="w-full" disabled={siLoading}>
+                <Button type="submit" className="h-12 w-full text-base" disabled={siLoading}>
                   {siLoading ? "Signing in…" : "Sign In"}
                 </Button>
               </form>
@@ -325,10 +343,14 @@ export default function AuthDialog({
             {/* ── Create Account ── */}
             <TabsContent value="register" className="mt-4">
               <form onSubmit={handleRegister} className="space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  Name, email, and a password are enough. Phone and date of birth can wait.
+                </p>
                 <div className="space-y-1">
                   <Label htmlFor="reg-name">Full Name</Label>
                   <Input
                     id="reg-name"
+                    autoFocus={tab === "register"}
                     name="name"
                     type="text"
                     placeholder="Jane Smith"
@@ -352,35 +374,6 @@ export default function AuthDialog({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="reg-phone">Cell Phone <span className="font-normal text-muted-foreground">(optional)</span></Label>
-                  <Input
-                    id="reg-phone"
-                    name="tel"
-                    type="tel"
-                    placeholder="(555) 000-0000"
-                    value={regPhone}
-                    onChange={e => setRegPhone(formatPhone(e.target.value))}
-                    autoComplete="tel"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="reg-date-of-birth">Date of Birth <span className="font-normal text-muted-foreground">(optional)</span></Label>
-                  <Input
-                    id="reg-date-of-birth"
-                    name="bday"
-                    type="date"
-                    min="1900-01-01"
-                    max={new Date().toISOString().slice(0, 10)}
-                    value={regDateOfBirth}
-                    onChange={e => setRegDateOfBirth(e.target.value)}
-                    autoComplete="bday"
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Only needed for live carrier quotes. We'll ask for it then if you skip it now.
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <label className="flex gap-2 text-xs mb-3"><input type="checkbox" checked={marketingConsent} onChange={e=>setMarketingConsent(e.target.checked)}/><span>{MARKETING_CONSENT_TEXT}</span></label>
                   <Label htmlFor="reg-password">Password</Label>
                   <Input
                     id="reg-password"
@@ -409,6 +402,35 @@ export default function AuthDialog({
                 <p className="text-[11px] text-muted-foreground">
                   Your browser or phone may ask if you want to save this login.
                 </p>
+                <div className="space-y-1">
+                  <Label htmlFor="reg-phone">Cell Phone <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                  <Input
+                    id="reg-phone"
+                    name="tel"
+                    type="tel"
+                    placeholder="(555) 000-0000"
+                    value={regPhone}
+                    onChange={e => setRegPhone(formatPhone(e.target.value))}
+                    autoComplete="tel"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="reg-date-of-birth">Date of Birth <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                  <Input
+                    id="reg-date-of-birth"
+                    name="bday"
+                    type="date"
+                    min="1900-01-01"
+                    max={new Date().toISOString().slice(0, 10)}
+                    value={regDateOfBirth}
+                    onChange={e => setRegDateOfBirth(e.target.value)}
+                    autoComplete="bday"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Only needed for live carrier quotes. We'll ask for it then if you skip it now.
+                  </p>
+                </div>
+                <label className="flex gap-2 text-xs"><input type="checkbox" checked={marketingConsent} onChange={e=>setMarketingConsent(e.target.checked)}/><span>{MARKETING_CONSENT_TEXT}</span></label>
                 {/* Agent picker intentionally hidden for now — every
                     new account is auto-assigned to the FUB-routed
                     "Team" default. The picker UI and AGENTS list are
@@ -420,7 +442,7 @@ export default function AuthDialog({
                     <AlertDescription>{regError}</AlertDescription>
                   </Alert>
                 )}
-                <Button type="submit" className="w-full" disabled={regLoading}>
+                <Button type="submit" className="h-12 w-full text-base" disabled={regLoading}>
                   {regLoading ? "Creating account…" : "Create Account"}
                 </Button>
               </form>

@@ -1,5 +1,7 @@
 import { useMemo, useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import ScenarioActions from "@/components/scenario-actions";
+import GuestResultsSignup from "@/components/guest-results-signup";
+import { parseSharePrice } from "@/lib/share-link";
 import { useQuoteAccess } from "@/context/quote-access-context";
 import { useAnonymousDraft, useAnonymousAccountDraft } from "@/hooks/use-anonymous-draft";
 import { confirmAnonymousAccountDraftSaved } from "@/lib/anonymous-account-draft";
@@ -927,6 +929,8 @@ export default function Estimate() {
   // dashboard auto-saves. Keeps these reachable for QA without polluting
   // the real user flow.
   const debugMode = params.get("debug") === "1";
+  const sharePrice = parseSharePrice(params.get("price"));
+  const shareRun = params.get("share") === "1" && address !== "Unknown Address";
 
   const { toast } = useToast();
 
@@ -1670,6 +1674,10 @@ export default function Estimate() {
   // Purchase scenario. New addresses always start on Page 1 so the
   // user actually answers the borrower questions.
   const [step, setStep] = useAnonymousDraft<number>("step", () => {
+    // A shared home link opens the monthly-cost results. A draft the
+    // visitor already started for this address still wins, because
+    // useAnonymousDraft restores it before this default is used.
+    if (shareRun) return 4;
     if (!fromDashboard) return 1;
     if (typeof window === "undefined") return 1;
     const hasSession =
@@ -2245,7 +2253,11 @@ export default function Estimate() {
   //   3. No saved Purchase scenarios at all (or logged out) → clean
   //      defaults. The questionnaire (Pages 1-3) collects the rest.
   function inputsForAddress(addr: string): Inputs {
-    const base = makeDefaultInputs(defaultPrice);
+    const useSharedPrice = sharePrice != null && addr.trim().toLowerCase() === address.trim().toLowerCase();
+    const base = makeDefaultInputs(useSharedPrice && sharePrice != null ? sharePrice : defaultPrice);
+    // A price on a shared link is the listing the visitor came to see.
+    // Mark it as theirs so a later Zillow lookup does not replace it.
+    if (useSharedPrice) base.purchasePriceSource = "user";
     if (typeof window === "undefined") return base;
     const hasSession = getSession() !== null;
     if (!hasSession || !addr) return base;
@@ -4397,12 +4409,29 @@ export default function Estimate() {
     );
   }
 
+  async function persistPurchaseScenario() {
+    if (!calcRef.current.taxComplete) throw new Error("Enter the annual bill before saving this financial estimate.");
+    if (!getSession()) throw new Error("Please sign in before saving.");
+    const existing = getPurchaseScenarios();
+    const key = address.trim().toLowerCase();
+    const match = existing.find(scenario => scenario.address.trim().toLowerCase() === key);
+    const snapshot = {
+      ...currentPurchaseScenarioSnapshot,
+      id: match?.id || activeScenarioIdRef.current,
+      savedAt: match?.savedAt || new Date().toISOString(),
+    };
+    await confirmAnonymousAccountDraftSaved("purchase", () => savePurchaseScenarios(match
+      ? existing.map(scenario => scenario.id === match.id ? { ...scenario, ...snapshot } : scenario)
+      : [...existing, snapshot]));
+  }
+
   // ─── Render ────────────────────────────────────────────────────────────────
 
   return (
     <>
       <Helmet>
         <title>Estimate — {address}</title>
+        {shareRun && <meta name="robots" content="noindex,follow" />}
       </Helmet>
 
       <div className="min-h-screen bg-gray-50">
@@ -4626,21 +4655,7 @@ export default function Estimate() {
               <ScenarioActions
                 scenarioType="purchase"
                 onDownloadPdf={generateEstimatePDF}
-                onSave={async () => {
-                  if (!calcRef.current.taxComplete) throw new Error("Enter the annual bill before saving this financial estimate.");
-                  if (!getSession()) throw new Error("Please sign in before saving.");
-                  const existing = getPurchaseScenarios();
-                  const key = address.trim().toLowerCase();
-                  const match = existing.find(scenario => scenario.address.trim().toLowerCase() === key);
-                  const snapshot = {
-                    ...currentPurchaseScenarioSnapshot,
-                    id: match?.id || activeScenarioIdRef.current,
-                    savedAt: match?.savedAt || new Date().toISOString(),
-                  };
-                  await confirmAnonymousAccountDraftSaved("purchase", () => savePurchaseScenarios(match
-                    ? existing.map(scenario => scenario.id === match.id ? { ...scenario, ...snapshot } : scenario)
-                    : [...existing, snapshot]));
-                }}
+                onSave={persistPurchaseScenario}
               />
             </div>
           </div>
@@ -6064,6 +6079,27 @@ export default function Estimate() {
                   </div>
                 </div>
               </div>
+
+              {shareRun && step === 4 && (
+                <div className="rounded-xl border border-primary/20 bg-white px-4 py-3 text-sm leading-relaxed text-foreground/80" data-testid="shared-estimate-note">
+                  This link opened a planning estimate for {address}. Property tax, homeowners insurance, and flood use Havo's Florida estimates for the address{sharePrice != null ? " and the listing price on the link" : ""}. Down payment, credit, and income stay at planning assumptions until you confirm them. Qualification is not assessed until you do.
+                </div>
+              )}
+
+              {!isAuthenticated && step === 4 && (
+                <GuestResultsSignup
+                  address={address}
+                  monthlyLabel={calc.taxComplete ? fmt(calc.totalHousing) : null}
+                  onSave={persistPurchaseScenario}
+                  alert={{
+                    scenarioId: activeScenarioId,
+                    currentRate: calc.finalRate,
+                    loanType: inputs.loanType,
+                    occupancy: inputs.occupancy,
+                    creditScore: inputs.creditScore,
+                  }}
+                />
+              )}
 
               {/* Schedule-showing CTA — only when the buyer Likely Qualifies
                   (same condition as the green status banner above). Sits
