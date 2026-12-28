@@ -4678,7 +4678,7 @@ export default function Estimate() {
             </div>
           </div>
 
-          <div className="max-w-2xl mx-auto space-y-4">
+          <div className="mx-auto w-full min-w-0 max-w-2xl space-y-4">
 
             {/* Per-scenario property-data status banner. Shows loading,
                 cache-hit, fresh-zillow, or error feedback for the active
