@@ -10,6 +10,12 @@ import { trackEvent } from "@/lib/posthog";
 
 export type ResultsSignupIntent = "save" | "email" | "alert";
 
+// The shared Button style is whitespace-nowrap and hug-content. These three
+// labels are wider than a 320–390px card, so let them fill the card and wrap
+// instead of widening the page. From sm up they hug the label again.
+const resultsActionClass =
+  "h-auto min-h-12 w-full min-w-0 max-w-full justify-start gap-2 whitespace-normal rounded-xl text-left text-base font-semibold leading-snug sm:w-fit";
+
 type AlertRequest = {
   scenarioId: string;
   /** Rate on this estimate. The alert target is set a bit below it so the
@@ -123,7 +129,7 @@ export default function GuestResultsSignup({ address, monthlyLabel, onSave, aler
   return (
     <section
       data-testid="guest-results-signup"
-      className="rounded-xl border-2 border-secondary/50 bg-white p-4 shadow-sm sm:p-5"
+      className="w-full min-w-0 max-w-full rounded-xl border-2 border-secondary/50 bg-white p-4 shadow-sm sm:p-5"
     >
       <h2 className="font-display text-xl font-bold text-foreground">Keep this home</h2>
       <p className="mt-1 text-sm text-muted-foreground">
@@ -132,35 +138,35 @@ export default function GuestResultsSignup({ address, monthlyLabel, onSave, aler
           <> Rate alert target for this estimate: {target.toFixed(3)}%.</>
         )}
       </p>
-      <div className="mt-4 grid gap-2">
+      <div className="mt-4 grid w-full min-w-0 grid-cols-1 gap-2">
         <Button
           type="button"
           data-testid="button-save-compare"
-          className="h-12 justify-start gap-2 rounded-xl bg-secondary text-base font-semibold text-white hover:bg-secondary/90"
+          className={`${resultsActionClass} bg-secondary text-white hover:bg-secondary/90`}
           onClick={() => choose("save")}
         >
-          <GitCompare className="h-4 w-4" aria-hidden="true" />
-          Save &amp; compare this home
+          <GitCompare className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 text-pretty">Save &amp; compare this home</span>
         </Button>
         <Button
           type="button"
           variant="outline"
           data-testid="button-email-breakdown"
-          className="h-12 justify-start gap-2 rounded-xl text-base font-semibold"
+          className={resultsActionClass}
           onClick={() => choose("email")}
         >
-          <Mail className="h-4 w-4" aria-hidden="true" />
-          Email me this breakdown
+          <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 text-pretty">Email me this breakdown</span>
         </Button>
         <Button
           type="button"
           variant="outline"
           data-testid="button-rate-alert"
-          className="h-12 justify-start gap-2 rounded-xl text-base font-semibold"
+          className={resultsActionClass}
           onClick={() => choose("alert")}
         >
-          <Bell className="h-4 w-4" aria-hidden="true" />
-          Alert me if rates or insurance drop
+          <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 text-pretty">Alert me if rates or insurance drop</span>
         </Button>
       </div>
       <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
