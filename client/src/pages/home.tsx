@@ -1,16 +1,24 @@
 import { useEffect } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { Helmet } from "react-helmet";
 import HeroSection from "@/components/ui/hero-section";
 import { useAuth } from "@/context/auth-context";
+import { breakdownPath, readSharedAddress } from "@/lib/share-link";
 
 export default function Home() {
   const { user } = useAuth();
+  const search = useSearch();
   const [, setLocation] = useLocation();
+  const sharedAddress = readSharedAddress(search);
 
   useEffect(() => {
-    if (user) setLocation("/dashboard");
-  }, [user]);
+    if (!user) return;
+    if (sharedAddress) {
+      setLocation(breakdownPath(sharedAddress, search));
+      return;
+    }
+    setLocation("/dashboard");
+  }, [user, sharedAddress, search, setLocation]);
 
   return (
     <>
@@ -49,6 +57,7 @@ export default function Home() {
         <meta name="twitter:title" content="Havo | The full monthly cost of a Florida home" />
         <meta name="twitter:description" content="One home journey. Everyone together." />
         <meta name="twitter:image" content="https://havofl.com/havo-cost-preview.png" />
+        {sharedAddress && <meta name="robots" content="noindex,follow" />}
       </Helmet>
       <HeroSection />
     </>

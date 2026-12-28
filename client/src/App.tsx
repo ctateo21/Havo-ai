@@ -49,6 +49,7 @@ import FlFloodZones from "./pages/aeo/florida-flood-zones";
 import FlClosingCosts from "./pages/aeo/florida-closing-costs";
 import FlPropertyTax from "./pages/aeo/florida-property-tax";
 import FlMortgageGuide from "./pages/aeo/florida-mortgage-guide";
+import TampaBayHomeCosts from "./pages/tampa-bay-home-costs";
 
 function SitemapRedirect() {
   useEffect(() => {
@@ -113,6 +114,8 @@ function App() {
                       <Route path="/florida-real-estate-closing-costs" component={FlClosingCosts} />
                       <Route path="/florida-property-tax-calculator" component={FlPropertyTax} />
                       <Route path="/mortgage-payment-calculator-florida" component={FlMortgageGuide} />
+                      <Route path="/tampa-bay-home-costs/:county" component={TampaBayHomeCosts} />
+                      <Route path="/tampa-bay-home-costs" component={TampaBayHomeCosts} />
                       <Route path="/sitemap" component={SitemapRedirect} />
                       <Route component={NotFound} />
                     </Switch>

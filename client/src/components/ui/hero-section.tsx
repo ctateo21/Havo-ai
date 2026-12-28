@@ -1,10 +1,11 @@
-import { useState } from "react";
-import { useLocation } from "wouter";
+import { useEffect, useState } from "react";
+import { useLocation, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
-import { Search, LayoutDashboard, LogIn, Check, UserPlus } from "lucide-react";
+import { Search, LayoutDashboard, LogIn, Check, UserPlus, MapPin } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
 import AuthDialog from "@/components/ui/auth-dialog";
 import { useGooglePlaces } from "@/hooks/use-google-places";
+import { breakdownPath, parseSharePrice, readSharedAddress, withTracking } from "@/lib/share-link";
 
 function LoginOrDashboardButton() {
   const { user } = useAuth();
@@ -97,17 +98,36 @@ function FreeAccountPitch() {
 
 export default function HeroSection() {
   const [, setLocation] = useLocation();
+  const search = useSearch();
+  const sharedAddress = readSharedAddress(search);
+  const sharedPrice = parseSharePrice(new URLSearchParams(search).get("price"));
   const { bindInputRef, inputRef } = useGooglePlaces({
     onPlaceSelected: place => {
-      setLocation(`/select-service?address=${encodeURIComponent(place.formatted_address)}`);
+      openAddress(place.formatted_address);
     },
   });
 
+  useEffect(() => {
+    const node = inputRef.current;
+    if (node && sharedAddress && node.value.trim() === "") node.value = sharedAddress;
+  }, [sharedAddress, inputRef]);
+
+  function openAddress(nextAddress: string) {
+    const trimmed = nextAddress.trim();
+    if (!trimmed) return;
+    if (sharedAddress) {
+      const source = new URLSearchParams(search);
+      source.set("address", trimmed);
+      if (trimmed.toLowerCase() !== sharedAddress.toLowerCase()) source.delete("price");
+      setLocation(breakdownPath(trimmed, source.toString()));
+      return;
+    }
+    setLocation(withTracking(`/select-service?address=${encodeURIComponent(trimmed)}`, search));
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const val = inputRef.current?.value?.trim();
-    if (!val) return;
-    setLocation(`/select-service?address=${encodeURIComponent(val)}`);
+    openAddress(inputRef.current?.value ?? "");
   };
 
   return (
@@ -125,6 +145,35 @@ export default function HeroSection() {
           Run your first quote free, no sign-up needed. See mortgage, property taxes, insurance, and flood estimates before sharing personal details.
         </p>
 
+        {sharedAddress && (
+          <div
+            data-testid="shared-address-prompt"
+            className="mx-auto mb-6 max-w-xl rounded-2xl bg-background p-5 text-left text-foreground shadow-lg"
+          >
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary">
+              <MapPin className="h-4 w-4" aria-hidden="true" />
+              This home
+            </p>
+            <p className="mt-1 break-words font-display text-xl font-bold">{sharedAddress}</p>
+            {sharedPrice != null && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                Listing price from this link: ${sharedPrice.toLocaleString("en-US")}
+              </p>
+            )}
+            <Button
+              type="button"
+              data-testid="button-run-shared-breakdown"
+              className="mt-4 h-12 w-full rounded-xl bg-secondary text-base font-semibold text-white hover:bg-secondary/90"
+              onClick={() => openAddress(inputRef.current?.value || sharedAddress)}
+            >
+              See this home's monthly cost
+            </Button>
+            <p className="mt-2 text-xs text-muted-foreground">
+              One tap. Your first breakdown is free and does not need an account.
+            </p>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-3 max-w-xl mx-auto">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground z-10 pointer-events-none" />
@@ -141,7 +190,7 @@ export default function HeroSection() {
             size="lg"
             className="h-14 px-8 rounded-xl bg-secondary hover:bg-secondary/90 text-white font-semibold text-base shadow-lg"
           >
-            Get Estimate
+            {sharedAddress ? "See monthly cost" : "Get Estimate"}
           </Button>
         </form>
 
