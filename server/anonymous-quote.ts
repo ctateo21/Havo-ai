@@ -5,6 +5,8 @@ import {supabaseAdmin} from "./supabase";
 import {rateLimit} from "express-rate-limit";
 
 const COOKIE = "havo_first_quote";
+/** Native clients cannot rely on the HttpOnly cookie jar. Same signed claim. */
+export const GUEST_QUOTE_HEADER = "x-havo-guest-quote";
 const YEAR = 365 * 86400;
 const types = ["purchase", "cash", "refinance", "insurance", "seller", "rent"] as const;
 const inputSchema = z.object({
@@ -54,8 +56,17 @@ export function verifyGuestClaim(value:string|undefined,secret:string,now=Date.n
 function claimFor(req:Request) {
   const secret=process.env.SESSION_SECRET;
   if(!secret)return null;
+  const header=typeof req.headers[GUEST_QUOTE_HEADER]==="string"?req.headers[GUEST_QUOTE_HEADER].trim():"";
+  if(header){
+    const fromHeader=verifyGuestClaim(header,secret);
+    if(fromHeader)return fromHeader;
+  }
   const cookie=(req.headers.cookie??"").split(";").map(x=>x.trim()).find(x=>x.startsWith(`${COOKIE}=`))?.slice(COOKIE.length+1);
   return verifyGuestClaim(cookie,secret);
+}
+function guestTokenFor(claim:Claim|null,secret:string|undefined) {
+  if(!claim||!secret)return undefined;
+  return signGuestClaim(claim,secret);
 }
 export function hasAnonymousQuoteFor(req:Request,address:unknown) {
   const claim=claimFor(req);
@@ -87,7 +98,7 @@ export function registerAnonymousQuoteRoutes(app:Express,authenticate=authentica
     const existing=claimFor(req);
     if(existing){
       if(!sameGuestProperty(existing.address,parsed.data.address))return signup(res);
-      return res.json({allowed:true,...parsed.data});
+      return res.json({allowed:true,...parsed.data,guestToken:guestTokenFor(existing,secret)});
     }
     for(const [key,value] of devices)if(value.reset<now)devices.delete(key);
     const device=digest(`${req.ip??req.socket.remoteAddress}|${req.get("user-agent")??""}`,secret);
@@ -97,8 +108,9 @@ export function registerAnonymousQuoteRoutes(app:Express,authenticate=authentica
     if(!prior&&devices.size>=10000)return res.status(503).json({error:"First-quote access is busy. Please try again later."});
     const claim=prior?.claim??{id:randomUUID(),quoteType:parsed.data.quoteType,address:parsed.data.address,expires:now+YEAR*1000};
     devices.set(device,{claim,count:prior?.count??1,reset:prior?.reset??now+86400_000});
-    res.cookie(COOKIE,signGuestClaim(claim,secret),{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",maxAge:YEAR*1000,path:"/"});
-    return res.json({allowed:true,...parsed.data});
+    const guestToken=signGuestClaim(claim,secret);
+    res.cookie(COOKIE,guestToken,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",maxAge:YEAR*1000,path:"/"});
+    return res.json({allowed:true,...parsed.data,guestToken});
   });
   // Lookups remain address-bound. A client-side localStorage flag is never auth.
   const lookupLimiter=rateLimit({windowMs:60_000,limit:40,standardHeaders:"draft-7",legacyHeaders:false});

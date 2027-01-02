@@ -95,6 +95,33 @@ test("each quote type gets one address-bound run; signed-in requests bypass the 
   }
 });
 
+test("native clients can reuse the signed guest claim from the response header", async () => {
+  const previous=process.env.SESSION_SECRET;
+  process.env.SESSION_SECRET="anonymous-route-test-secret";
+  const app=express();app.use(express.json());
+  registerAnonymousQuoteRoutes(app,async req=>req.get("Authorization")==="Bearer valid-test-session");
+  app.post("/api/property-tax/quick",(_req,res)=>res.json({ok:true}));
+  const server=app.listen(0,"127.0.0.1");
+  await new Promise<void>(resolve=>server.once("listening",resolve));
+  const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
+  try {
+    const start=await fetch(base+"/api/anonymous-quote/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({quoteType:"purchase",address:"3102 W Nassau St, Tampa, FL 33607"})});
+    assert.equal(start.status,200);
+    const payload=await start.json() as {guestToken?:string};
+    assert.equal(typeof payload.guestToken,"string");
+    assert.ok((payload.guestToken??"").length>20);
+    const withHeader=await fetch(base+"/api/property-tax/quick",{method:"POST",headers:{"Content-Type":"application/json","X-Havo-Guest-Quote":payload.guestToken!},body:JSON.stringify({address:"3102 W Nassau St, Tampa, FL 33607"})});
+    assert.equal(withHeader.status,200);
+    const other=await fetch(base+"/api/property-tax/quick",{method:"POST",headers:{"Content-Type":"application/json","X-Havo-Guest-Quote":payload.guestToken!},body:JSON.stringify({address:"999 Other Street, Tampa FL 33607"})});
+    assert.equal(other.status,401);
+    const cookieOnly=await fetch(base+"/api/property-tax/quick",{method:"POST",headers:{"Content-Type":"application/json",Cookie:start.headers.get("set-cookie")!.split(";")[0]},body:JSON.stringify({address:"3102 W Nassau St, Tampa, FL 33607"})});
+    assert.equal(cookieOnly.status,200);
+  } finally {
+    server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));
+    if(previous===undefined)delete process.env.SESSION_SECRET;else process.env.SESSION_SECRET=previous;
+  }
+});
+
 test("signed-in property lookups need no first-quote cookie", async () => {
   const app = express();
   app.use(express.json());
